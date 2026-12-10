@@ -1,0 +1,122 @@
+import { ArrowRight, ClipboardList } from 'lucide-react'
+import { useCallback, useState } from 'react'
+import type { FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { testCasesApi } from '../test-cases/testCasesApi'
+import type { TestCase } from '../test-cases/testCasesApi'
+import { ApiError, getErrorMessage } from '../../shared/api'
+import { BackLink, Empty, ErrorNotice, FieldError, Loading, PageHeading, Pagination } from '../../shared/components'
+import { isRequiredText } from '../../shared/format'
+import { useResource } from '../../shared/useResource'
+import { testRunsApi } from './testRunsApi'
+
+export function NewRunPage() {
+  const navigate = useNavigate()
+  const [version, setVersion] = useState('')
+  const [page, setPage] = useState(0)
+  const [selection, setSelection] = useState<TestCase[]>([])
+  const [fields, setFields] = useState<{ version?: string; caseIds?: string }>({})
+  const [notice, setNotice] = useState<{ text: string; checkList?: boolean }>()
+  const [saving, setSaving] = useState(false)
+  const load = useCallback((signal: AbortSignal) => testCasesApi.list('ACTIVE', page, signal), [page])
+  const { state, retry } = useResource(load)
+
+  function toggle(testCase: TestCase) {
+    setSelection((current) => current.some(({ id }) => id === testCase.id)
+      ? current.filter(({ id }) => id !== testCase.id)
+      : [...current, testCase])
+    setFields((current) => ({ ...current, caseIds: undefined }))
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (saving) return
+
+    const nextFields = {
+      version: isRequiredText(version, 64) ? undefined : 'Informe uma versão de até 64 caracteres.',
+      caseIds: selection.length > 0 ? undefined : 'Selecione pelo menos um caso.',
+    }
+    setFields(nextFields)
+    setNotice(undefined)
+    if (nextFields.version || nextFields.caseIds) return
+
+    setSaving(true)
+    try {
+      const run = await testRunsApi.open(version, selection.map(({ id }) => id))
+      navigate('/runs/' + run.id)
+    } catch (error) {
+      if (error instanceof ApiError && error.problem.code === 'TEST_CASE_UNAVAILABLE') {
+        const unavailable = new Set(error.problem.unavailableCaseIds ?? [])
+        const titles = selection.filter(({ id }) => unavailable.has(id)).map(({ title }) => title)
+        setSelection((current) => current.filter(({ id }) => !unavailable.has(id)))
+        const detail = titles.length ? 'Casos indisponíveis: ' + titles.join(', ') + '.' : ''
+        setNotice({ text: (detail + ' ' + getErrorMessage(error, 'Revise a seleção.')).trim() })
+        retry()
+      } else {
+        const checkList = !(error instanceof ApiError) || error.status >= 500
+        setNotice({ text: getErrorMessage(error, 'Não foi possível confirmar a abertura da rodada.'), checkList })
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <>
+      <BackLink to="/runs">Rodadas</BackLink>
+      <PageHeading title="Nova rodada" description="Informe a versão e escolha os casos que serão executados." />
+      <form onSubmit={submit} noValidate className="form-layout">
+        {notice && <ErrorNotice>{notice.text}{notice.checkList && <> <Link to="/runs">Confira a lista de rodadas</Link> antes de reenviar.</>}</ErrorNotice>}
+        <section className="panel form-panel">
+          <label htmlFor="run-version">Versão</label>
+          <input id="run-version" value={version} placeholder="Ex. v1.2.0" aria-required
+            onChange={(event) => { setVersion(event.target.value); setFields((current) => ({ ...current, version: undefined })) }}
+            aria-invalid={!!fields.version} aria-describedby={fields.version ? 'version-error' : undefined} disabled={saving} />
+          <FieldError id="version-error" message={fields.version} />
+        </section>
+        <fieldset className="panel form-panel selection" aria-describedby={fields.caseIds ? 'selection-error' : undefined}>
+          <legend className="sr-only">Casos de teste</legend>
+          <div className="section-heading">
+            <h2><ClipboardList size={19} aria-hidden="true" />Casos de teste</h2>
+            <span className="badge accent" aria-live="polite">{selection.length} {selection.length === 1 ? 'selecionado' : 'selecionados'}</span>
+          </div>
+          <FieldError id="selection-error" message={fields.caseIds} />
+          {selection.length === 50 && <p className="muted">Limite de 50 casos selecionados.</p>}
+          {state.status === 'loading' && <Loading />}
+          {state.status === 'error' && <ErrorNotice retry={retry}>{getErrorMessage(state.error, 'Não foi possível carregar os casos.')}</ErrorNotice>}
+          {state.status === 'ready' && (
+            <>
+              {state.data.items.length === 0 ? (
+                <Empty title="Nenhum caso ativo nesta página">
+                  {state.data.page === 0 && <Link to="/test-cases/new">Cadastrar um caso</Link>}
+                </Empty>
+              ) : (
+                <ul className="select-list">
+                  {state.data.items.map((testCase) => {
+                    const checked = selection.some(({ id }) => id === testCase.id)
+                    return (
+                      <li key={testCase.id}>
+                        <label className="check-option">
+                          <input type="checkbox" checked={checked} onChange={() => toggle(testCase)}
+                            disabled={saving || (!checked && selection.length >= 50)} />
+                          <span><strong>{testCase.title}</strong><small>{testCase.steps.length} {testCase.steps.length === 1 ? 'passo' : 'passos'}</small></span>
+                        </label>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+              <Pagination page={state.data.page} totalPages={state.data.totalPages} onChange={setPage} />
+            </>
+          )}
+        </fieldset>
+        <div className="actions">
+          <Link to="/runs" className="button secondary">Cancelar</Link>
+          <button type="submit" className="button primary" disabled={saving}>
+            {saving ? 'Abrindo…' : 'Abrir rodada'}<ArrowRight size={17} aria-hidden="true" />
+          </button>
+        </div>
+      </form>
+    </>
+  )
+}

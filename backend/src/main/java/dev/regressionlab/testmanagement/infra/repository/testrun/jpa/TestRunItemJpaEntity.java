@@ -1,0 +1,68 @@
+package dev.regressionlab.testmanagement.infra.repository.testrun.jpa;
+
+import dev.regressionlab.testmanagement.domain.entity.testcase.TestCaseContent;
+import dev.regressionlab.testmanagement.domain.entity.testrun.ExecutionStatus;
+import dev.regressionlab.testmanagement.domain.entity.testrun.TestRunItem;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+@Entity
+@Table(name = "test_run_items")
+class TestRunItemJpaEntity {
+    @Id
+    private UUID id;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "run_id")
+    private TestRunJpaEntity run;
+    @Column(name = "case_id")
+    private UUID caseId;
+    private int position;
+    private String title;
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(columnDefinition = "jsonb")
+    private List<String> steps;
+    @Column(name = "expected_result")
+    private String expectedResult;
+    @Enumerated(EnumType.STRING)
+    private ExecutionStatus status;
+    private String note;
+    @Column(name = "recorded_at")
+    private Instant recordedAt;
+
+    protected TestRunItemJpaEntity() {
+    }
+
+    TestRunItemJpaEntity(TestRunJpaEntity run, TestRunItem item) {
+        this.run = run;
+        id = item.id();
+        caseId = item.caseId();
+        position = item.position();
+        title = item.snapshot().title();
+        steps = item.snapshot().steps();
+        expectedResult = item.snapshot().expectedResult();
+        applyResult(item);
+    }
+
+    void applyResult(TestRunItem item) {
+        status = item.status();
+        note = item.note();
+        recordedAt = item.recordedAt();
+    }
+
+    TestRunItem toDomain() {
+        return new TestRunItem(id, caseId, position, new TestCaseContent(title, steps, expectedResult),
+                status, note, recordedAt);
+    }
+}

@@ -1,0 +1,21 @@
+spring:
+  application:
+    name: regression-lab
+  datasource:
+    url: ${REGRESSION_LAB_DATABASE_URL:jdbc:postgresql://127.0.0.1:5432/regressionlab}
+    username: ${REGRESSION_LAB_DATABASE_USER:regressionlab}
+    password: ${REGRESSION_LAB_DATABASE_PASSWORD:regressionlab}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+server:
+  address: ${REGRESSION_LAB_BIND_ADDRESS:127.0.0.1}
+  port: ${PORT:8080}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+regression-lab:
+  demo-enabled: ${REGRESSION_LAB_DEMO_ENABLED:false}

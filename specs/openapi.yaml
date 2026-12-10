@@ -1,0 +1,683 @@
+openapi: 3.1.0
+info:
+  title: Regression Lab API
+  version: 0.1.0
+  description: Contrato proposto para a edição local de regressão manual.
+servers:
+  - url: http://localhost:3000
+    description: Instalação local pelo Docker Compose.
+security: []
+tags:
+  - name: Casos de teste
+    description: Criação, edição, consulta e arquivamento de casos.
+  - name: Rodadas
+    description: Abertura, execução e histórico de rodadas de teste.
+paths:
+  /api/v1/test-cases:
+    get:
+      tags: [Casos de teste]
+      operationId: listTestCases
+      summary: Listar casos de teste
+      description: Ordenação decrescente por createdAt e id. Páginas além do total retornam uma lista vazia.
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/TestCaseStatus'
+            default: ACTIVE
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de casos.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestCasePage'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Casos de teste]
+      operationId: createTestCase
+      summary: Criar um caso ativo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveTestCaseRequest'
+            example:
+              title: Aplicar cupom válido
+              steps:
+                - Abra um carrinho com produto.
+                - Informe o cupom DEMO10 e aplique.
+              expectedResult: O total é atualizado com 10% de desconto.
+      responses:
+        '201':
+          description: Caso criado.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestCaseResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/test-cases/{caseId}:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+    get:
+      tags: [Casos de teste]
+      operationId: getTestCase
+      summary: Consultar um caso ativo ou arquivado
+      responses:
+        '200':
+          $ref: '#/components/responses/TestCaseDetail'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/TestCaseNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags: [Casos de teste]
+      operationId: updateTestCase
+      summary: Substituir o conteúdo de um caso ativo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveTestCaseRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/TestCaseDetail'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/TestCaseNotFound'
+        '409':
+          description: O caso está arquivado. Código TEST_CASE_ARCHIVED.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/test-cases/{caseId}/archive:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+    post:
+      tags: [Casos de teste]
+      operationId: archiveTestCase
+      summary: Arquivar um caso
+      description: Chamadas repetidas retornam o caso arquivado com o updatedAt da transição original.
+      responses:
+        '200':
+          $ref: '#/components/responses/TestCaseDetail'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/TestCaseNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/test-runs:
+    get:
+      tags: [Rodadas]
+      operationId: listTestRuns
+      summary: Listar rodadas e seus totais
+      description: >
+        Sem filtro, lista abertas e encerradas. Ordenação decrescente por openedAt e id.
+        Páginas além do total retornam uma lista vazia.
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/TestRunStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de rodadas.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestRunPage'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Rodadas]
+      operationId: openTestRun
+      summary: Abrir uma rodada com casos ativos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenTestRunRequest'
+            example:
+              version: v1.2.0
+              caseIds:
+                - 11111111-1111-4111-8111-111111111111
+                - 22222222-2222-4222-8222-222222222222
+      responses:
+        '201':
+          description: Rodada aberta e itens pendentes na ordem de seleção.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestRunDetail'
+              examples:
+                rodadaAberta:
+                  $ref: '#/components/examples/OpenedTestRun'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          description: Ao menos um ID pertence a um caso indisponível. A criação inteira é rejeitada. Código TEST_CASE_UNAVAILABLE.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: about:blank
+                title: Unprocessable Content
+                status: 422
+                detail: One or more selected test cases are unavailable.
+                code: TEST_CASE_UNAVAILABLE
+                unavailableCaseIds:
+                  - 22222222-2222-4222-8222-222222222222
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/test-runs/{runId}:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags: [Rodadas]
+      operationId: getTestRun
+      summary: Consultar a rodada e seus itens
+      responses:
+        '200':
+          $ref: '#/components/responses/TestRunDetail'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/TestRunNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/test-runs/{runId}/items/{itemId}/result:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+      - $ref: '#/components/parameters/ItemId'
+    put:
+      tags: [Rodadas]
+      operationId: recordTestResult
+      summary: Gravar ou corrigir o resultado de um item
+      description: >
+        A operação substitui status e observação. A data do resultado é preservada
+        quando ambas as informações normalizadas coincidem com o resultado atual.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordTestResultRequest'
+            example:
+              status: FAILED
+              note: O desconto permaneceu zerado após aplicar o cupom.
+      responses:
+        '200':
+          $ref: '#/components/responses/TestRunDetail'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          description: Rodada ou item inexistente na combinação informada. Código TEST_RUN_NOT_FOUND ou TEST_RUN_ITEM_NOT_FOUND.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Rodada encerrada. Código TEST_RUN_CLOSED.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          description: Observação obrigatória para reprovação ou bloqueio. Código RESULT_NOTE_REQUIRED.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: about:blank
+                title: Unprocessable Content
+                status: 422
+                detail: A note is required for failed or blocked results.
+                code: RESULT_NOTE_REQUIRED
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/test-runs/{runId}/close:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    post:
+      tags: [Rodadas]
+      operationId: closeTestRun
+      summary: Encerrar uma rodada sem pendências
+      description: Chamadas repetidas retornam a rodada encerrada com a data original.
+      responses:
+        '200':
+          $ref: '#/components/responses/TestRunDetail'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/TestRunNotFound'
+        '409':
+          description: Há itens pendentes. Código TEST_RUN_PENDING_ITEMS.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  parameters:
+    Page:
+      name: page
+      in: query
+      description: Índice da página, começando em zero.
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 100000
+        default: 0
+    Size:
+      name: size
+      in: query
+      description: Quantidade máxima de registros por página.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 20
+    CaseId:
+      name: caseId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    RunId:
+      name: runId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    ItemId:
+      name: itemId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+  headers:
+    Location:
+      required: true
+      description: Caminho relativo do detalhe do recurso criado.
+      schema:
+        type: string
+        format: uri-reference
+  responses:
+    TestCaseDetail:
+      description: Caso de teste.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/TestCaseResponse'
+    TestRunDetail:
+      description: Rodada de teste e itens na ordem de seleção.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/TestRunDetail'
+    ValidationError:
+      description: Dados ou parâmetros inválidos. Código VALIDATION_ERROR.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    TestCaseNotFound:
+      description: Caso de teste inexistente. Código TEST_CASE_NOT_FOUND.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    TestRunNotFound:
+      description: Rodada inexistente. Código TEST_RUN_NOT_FOUND.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnsupportedMediaType:
+      description: A operação espera application/json. Código UNSUPPORTED_MEDIA_TYPE.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InternalError:
+      description: Falha inesperada. Código INTERNAL_ERROR.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Id:
+      type: string
+      format: uuid
+    Timestamp:
+      type: string
+      format: date-time
+      description: Data e hora em UTC, com sufixo Z.
+    NullableTimestamp:
+      type: [string, "null"]
+      format: date-time
+      description: Data e hora em UTC, ou nulo enquanto o evento estiver pendente.
+    TestCaseStatus:
+      type: string
+      enum: [ACTIVE, ARCHIVED]
+    TestRunStatus:
+      type: string
+      enum: [OPEN, CLOSED]
+    ExecutionStatus:
+      type: string
+      enum: [PENDING, PASSED, FAILED, BLOCKED]
+    RecordedStatus:
+      type: string
+      enum: [PASSED, FAILED, BLOCKED]
+    VersionLabel:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: Rótulo da versão. Precisa ter conteúdo após aparar espaços em branco.
+    TestCaseTitle:
+      type: string
+      minLength: 1
+      maxLength: 120
+      description: Título com conteúdo após aparar espaços em branco.
+    TestCaseSteps:
+      type: array
+      minItems: 1
+      maxItems: 20
+      description: Passos na ordem de execução. Cada passo precisa ter conteúdo após aparar espaços em branco.
+      items:
+        type: string
+        minLength: 1
+        maxLength: 500
+    ExpectedResult:
+      type: string
+      minLength: 1
+      maxLength: 1000
+      description: Resultado esperado com conteúdo após aparar espaços em branco.
+    ResultNote:
+      type: [string, "null"]
+      maxLength: 1000
+      description: Observação. Conteúdo em branco ou omitido é tratado como nulo.
+    SaveTestCaseRequest:
+      type: object
+      required: [title, steps, expectedResult]
+      properties:
+        title:
+          $ref: '#/components/schemas/TestCaseTitle'
+        steps:
+          $ref: '#/components/schemas/TestCaseSteps'
+        expectedResult:
+          $ref: '#/components/schemas/ExpectedResult'
+    TestCaseResponse:
+      allOf:
+        - $ref: '#/components/schemas/SaveTestCaseRequest'
+        - type: object
+          required: [id, status, createdAt, updatedAt]
+          properties:
+            id:
+              $ref: '#/components/schemas/Id'
+            status:
+              $ref: '#/components/schemas/TestCaseStatus'
+            createdAt:
+              $ref: '#/components/schemas/Timestamp'
+            updatedAt:
+              $ref: '#/components/schemas/Timestamp'
+    OpenTestRunRequest:
+      type: object
+      required: [version, caseIds]
+      properties:
+        version:
+          $ref: '#/components/schemas/VersionLabel'
+        caseIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Id'
+    RecordTestResultRequest:
+      type: object
+      required: [status]
+      description: Status FAILED e BLOCKED exigem uma observação com conteúdo.
+      properties:
+        status:
+          $ref: '#/components/schemas/RecordedStatus'
+        note:
+          $ref: '#/components/schemas/ResultNote'
+    TestRunItem:
+      type: object
+      required: [id, caseId, position, title, steps, expectedResult, status, note, recordedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        caseId:
+          $ref: '#/components/schemas/Id'
+        position:
+          type: integer
+          minimum: 1
+          maximum: 50
+        title:
+          $ref: '#/components/schemas/TestCaseTitle'
+        steps:
+          $ref: '#/components/schemas/TestCaseSteps'
+        expectedResult:
+          $ref: '#/components/schemas/ExpectedResult'
+        status:
+          $ref: '#/components/schemas/ExecutionStatus'
+        note:
+          $ref: '#/components/schemas/ResultNote'
+        recordedAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+    ResultCount:
+      type: integer
+      minimum: 0
+      maximum: 50
+    TestRunSummary:
+      type: object
+      required: [total, pending, passed, failed, blocked]
+      description: O total corresponde à soma das quatro contagens.
+      properties:
+        total:
+          type: integer
+          minimum: 1
+          maximum: 50
+        pending:
+          $ref: '#/components/schemas/ResultCount'
+        passed:
+          $ref: '#/components/schemas/ResultCount'
+        failed:
+          $ref: '#/components/schemas/ResultCount'
+        blocked:
+          $ref: '#/components/schemas/ResultCount'
+    TestRunListEntry:
+      type: object
+      required: [id, version, status, openedAt, closedAt, summary]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        version:
+          $ref: '#/components/schemas/VersionLabel'
+        status:
+          $ref: '#/components/schemas/TestRunStatus'
+        openedAt:
+          $ref: '#/components/schemas/Timestamp'
+        closedAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+        summary:
+          $ref: '#/components/schemas/TestRunSummary'
+    TestRunDetail:
+      allOf:
+        - $ref: '#/components/schemas/TestRunListEntry'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              minItems: 1
+              maxItems: 50
+              items:
+                $ref: '#/components/schemas/TestRunItem'
+    PageMetadata:
+      type: object
+      required: [page, size, totalElements, totalPages]
+      properties:
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 50
+        totalElements:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+          description: Arredondamento para cima de totalElements dividido por size.
+    TestCasePage:
+      allOf:
+        - $ref: '#/components/schemas/PageMetadata'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              maxItems: 50
+              items:
+                $ref: '#/components/schemas/TestCaseResponse'
+    TestRunPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMetadata'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              maxItems: 50
+              items:
+                $ref: '#/components/schemas/TestRunListEntry'
+    Problem:
+      type: object
+      required: [type, title, status, detail, code]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail:
+          type: string
+        code:
+          type: string
+          enum:
+            - VALIDATION_ERROR
+            - TEST_CASE_NOT_FOUND
+            - TEST_CASE_ARCHIVED
+            - TEST_CASE_UNAVAILABLE
+            - TEST_RUN_NOT_FOUND
+            - TEST_RUN_ITEM_NOT_FOUND
+            - TEST_RUN_PENDING_ITEMS
+            - TEST_RUN_CLOSED
+            - RESULT_NOTE_REQUIRED
+            - UNSUPPORTED_MEDIA_TYPE
+            - INTERNAL_ERROR
+        fieldErrors:
+          type: array
+          description: Campos a corrigir em uma falha de validação.
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                type: string
+                examples: ['steps[0]']
+              message:
+                type: string
+        unavailableCaseIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: IDs indisponíveis na ordem da seleção, em uma falha TEST_CASE_UNAVAILABLE.
+          items:
+            $ref: '#/components/schemas/Id'
+  examples:
+    OpenedTestRun:
+      summary: Uma rodada recém-aberta com os dois casos de demonstração.
+      value:
+        id: 33333333-3333-4333-8333-333333333333
+        version: v1.2.0
+        status: OPEN
+        openedAt: '2026-01-15T13:30:00Z'
+        closedAt: null
+        summary:
+          total: 2
+          pending: 2
+          passed: 0
+          failed: 0
+          blocked: 0
+        items:
+          - id: 44444444-4444-4444-8444-444444444444
+            caseId: 11111111-1111-4111-8111-111111111111
+            position: 1
+            title: Aplicar cupom válido
+            steps:
+              - Abra um carrinho com produto.
+              - Informe o cupom DEMO10 e aplique.
+            expectedResult: O total é atualizado com 10% de desconto.
+            status: PENDING
+            note: null
+            recordedAt: null
+          - id: 55555555-5555-4555-8555-555555555555
+            caseId: 22222222-2222-4222-8222-222222222222
+            position: 2
+            title: Recusar cupom expirado
+            steps:
+              - Abra um carrinho com produto.
+              - Informe o cupom VENCIDO e aplique.
+            expectedResult: O sistema informa que o cupom expirou e mantém o total.
+            status: PENDING
+            note: null
+            recordedAt: null

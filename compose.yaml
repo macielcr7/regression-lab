@@ -1,0 +1,50 @@
+name: regression-lab
+
+services:
+  db:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_DB: regressionlab
+      POSTGRES_USER: regressionlab
+      POSTGRES_PASSWORD: ${REGRESSION_LAB_DATABASE_PASSWORD:-regressionlab}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, regressionlab, -d, regressionlab]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      REGRESSION_LAB_BIND_ADDRESS: 0.0.0.0
+      REGRESSION_LAB_DATABASE_URL: jdbc:postgresql://db:5432/regressionlab
+      REGRESSION_LAB_DATABASE_USER: regressionlab
+      REGRESSION_LAB_DATABASE_PASSWORD: ${REGRESSION_LAB_DATABASE_PASSWORD:-regressionlab}
+      REGRESSION_LAB_DEMO_ENABLED: ${REGRESSION_LAB_DEMO_ENABLED:-true}
+    healthcheck:
+      test: [CMD, wget, -qO, /dev/null, "http://127.0.0.1:8080/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  web:
+    build: ./frontend
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${REGRESSION_LAB_WEB_PORT:-3000}:80"
+    healthcheck:
+      test: [CMD, wget, -qO, /dev/null, "http://127.0.0.1/api/v1/test-cases?size=1"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  postgres-data:
