@@ -13,6 +13,27 @@ O catálogo inicial representa testes de checkout de uma loja fictícia. A ediç
 
 Cada frase da coluna de passos corresponde a uma entrada do array. `v1.2.0` é o rótulo da rodada usado no roteiro. Cada execução automatizada cria suas próprias rodadas.
 
+## Instância isolada
+
+Para repetir o roteiro com o catálogo inicial, use um nome de projeto Compose novo. O nome do projeto determina o volume do PostgreSQL. Nos exemplos abaixo, a instância de testes usa a porta 3001.
+
+No PowerShell, a partir da raiz do repositório.
+
+```powershell
+$env:REGRESSION_LAB_WEB_PORT = '3001'
+docker compose -p regression-lab-qa up -d --build --wait
+$env:REGRESSION_LAB_BASE_URL = 'http://localhost:3001'
+```
+
+No Linux ou macOS, a partir da raiz do repositório.
+
+```sh
+REGRESSION_LAB_WEB_PORT=3001 docker compose -p regression-lab-qa up -d --build --wait
+export REGRESSION_LAB_BASE_URL=http://localhost:3001
+```
+
+Abra [a instância de testes](http://localhost:3001) para o roteiro manual. Para o Playwright, execute `npm run test:e2e` em `frontend/` no mesmo terminal. Use outro nome de projeto se quiser iniciar com um catálogo novo.
+
 ## Cobertura dos critérios
 
 | Critérios | Verificação principal | Evidência esperada |

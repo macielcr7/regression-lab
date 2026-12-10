@@ -49,7 +49,7 @@ npm test
 npm run build
 ```
 
-Com uma edição de demonstração nova rodando, instale o Chromium com `npm exec -- playwright install chromium` e execute `npm run test:e2e` na pasta `frontend`. Os testes criam casos e rodadas próprios. Por padrão, usam a porta 3000. Defina `REGRESSION_LAB_BASE_URL` quando a aplicação estiver em outro endereço.
+Para executar os testes de navegador, use uma [instância isolada da demonstração](docs/qa/test-plan.md#instância-isolada). Na pasta `frontend`, instale o Chromium com `npm exec -- playwright install chromium` e execute `npm run test:e2e`. Por padrão, os testes usam a porta 3000. Defina `REGRESSION_LAB_BASE_URL` quando a aplicação estiver em outro endereço.
 
 Para desenvolvimento com Vite, rode `npm run dev` em `frontend` com o backend na porta 8080. O backend usa PostgreSQL local na porta 5432 por padrão. Para outra instância, configure `REGRESSION_LAB_DATABASE_URL`, `REGRESSION_LAB_DATABASE_USER` e `REGRESSION_LAB_DATABASE_PASSWORD`. Use `REGRESSION_LAB_DEMO_ENABLED=true` para adicionar os dois casos de demonstração ao banco de desenvolvimento.
 

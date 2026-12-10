@@ -1,6 +1,6 @@
 # 001 · Tarefas da primeira entrega
 
-**Pré-requisito.** Fundação do repositório e dos projetos concluída. A estrutura do frontend pode avançar a partir das rotas e do contrato. Usar o protótipo do Replit para ajustar a interface antes da integração final da entrega.
+**Pré-requisito.** Fundação do repositório e dos projetos concluída. Usar as rotas, o contrato REST e os [fluxos da interface](../../docs/design/interaction-flows.md) para implementar o frontend.
 
 | ID | Tarefa | Depende de | Evidência |
 | --- | --- | --- | --- |

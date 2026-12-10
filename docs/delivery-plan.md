@@ -1,31 +1,31 @@
-# Plano de entrega
+# Plano de entrega da v0.1.0
 
-**Marco final.** A versão `v0.1.0` fica pronta para o mantenedor publicar no GitHub quando uma pessoa reproduzir a rodada de demonstração em uma cópia limpa e todas as verificações do CI passarem.
+Este documento registra os passos e critérios de entrega da primeira versão. O marco final combina uma execução reproduzível da demonstração em uma cópia limpa com a conclusão das verificações do CI.
 
 ## Ordem de execução
 
 | Etapa | Resultado verificável |
 | --- | --- |
-| Fundação e design | Estrutura local, build e integração contínua iniciados. Briefing aprovado para envio ao Replit e revisão de navegação e estados das telas. |
+| Fundação e interface | Estrutura local, build e integração contínua configurados. Fluxos de navegação e estados das telas documentados. |
 | Abertura de rodada | Um QA consegue criar e reabrir uma rodada com casos de exemplo no navegador e pela API. |
 | Catálogo | Um QA mantém seus próprios casos e vê as alterações nas próximas rodadas. Rodadas anteriores mostram os dados usados na abertura. |
 | Resultados | Um QA salva e corrige resultados de itens e acompanha os totais. |
 | Encerramento e histórico | Um QA encerra rodadas completas e consulta o histórico em modo de leitura. |
 | Empacotamento | A aplicação em Compose, o CI, o contrato e o guia do testador são verificados a partir de uma cópia limpa. |
 
-A aprovação deste plano libera o início da fundação e o envio do briefing ao Replit. Os critérios funcionais são revisados na mesma mudança que os implementa. Se uma regra mudar, atualizar primeiro a especificação e o contrato afetados e então alinhar o teste e a implementação.
+Revisar os critérios funcionais na mesma mudança que os implementa. Para mudar uma regra, atualizar primeiro a especificação e o contrato afetados e então alinhar o teste e a implementação.
 
-## Fundação e design
+## Fundação e interface
 
 | ID | Tarefa | Verificação |
 | --- | --- | --- |
 | F-01 | Inicializar o Git local e criar o backend, Maven Wrapper, configuração Spring, convenções de pacotes e verificações de fronteira com ArchUnit. | Build do backend e verificações de arquitetura executam com Java 21. |
 | F-02 | Criar o frontend React/TypeScript, rotas, cliente HTTP, lint e configuração de testes. | Instalação pelo lockfile, testes de componentes e build estático concluem. |
 | F-03 | Iniciar Compose, imagens, proxy local, health checks, configuração do PostgreSQL e CI de validação. | Ambiente limpo sobe com banco, backend e frontend e a SPA carrega nas rotas internas. |
-| D-01 | Enviar o [briefing](design/replit-brief.md) ao Replit em modo de protótipo de design, após a aprovação. | Prévia vinculada ao trabalho de design e navegável quando o Replit concluir. |
-| D-02 | Conferir na prévia as rotas, estados, mensagens e acessibilidade do briefing. Registrar os ajustes visuais para o React. | Cada fluxo tem referência de layout e estados de interface antes do acabamento visual. |
+| D-01 | Documentar os [fluxos da interface](design/interaction-flows.md). | O guia descreve telas, ações e estados de formulário. |
+| D-02 | Conferir a navegação, as mensagens, o foco no teclado e o layout em tela estreita na aplicação. | O roteiro de navegador cobre os fluxos principais em desktop e celular. |
 
-`F-01` e `F-02` estabelecem os pontos de entrada. `F-03` usa os dois projetos. `D-01` pode avançar junto à fundação, e `D-02` acompanha o retorno do Replit.
+`F-01` e `F-02` estabelecem os pontos de entrada. `F-03` usa os dois projetos. `D-01` orienta a implementação das telas e `D-02` verifica os fluxos implementados.
 
 ## 001 · Abrir uma rodada
 
@@ -70,7 +70,7 @@ Executar [T-101 a T-106](../specs/001-open-test-run/tasks.md). A especificação
 | --- | --- | --- | --- |
 | R-01 | Fechar o Compose de demonstração, configurar a porta em loopback e conferir inicialização, volume e logs. | T-404, F-03 | Instalação limpa carrega os casos de demonstração e a reinicialização conserva o histórico. |
 | R-02 | Completar o CI com validação do OpenAPI, Java e banco, lint e build do React e fluxo Playwright com serviços descartáveis. | T-404, F-03 | Workflow completo conclui e anexa o relatório de testes. |
-| R-03 | Escrever o README do produto com comandos de execução, exemplos de API, roteiro para QAs, mapa da arquitetura e licença aprovada. | R-01 | Outra pessoa consegue encontrar e executar o roteiro apenas pelo conteúdo do repo. |
+| R-03 | Escrever o README do produto com comandos de execução, exemplos de API, roteiro para QAs, mapa da arquitetura e licença MIT. | R-01 | Outra pessoa consegue encontrar e executar o roteiro apenas pelo conteúdo do repo. |
 | R-04 | Rodar a verificação em uma cópia limpa, conferir os links, revisar a interface e o diff e preparar as notas da versão `v0.1.0`. | D-02, R-01, R-02, R-03 | Evidências da verificação acompanham a entrega ao mantenedor para publicação. |
 
 ### Definição de concluído

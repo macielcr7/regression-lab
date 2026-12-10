@@ -1,6 +1,6 @@
 # Arquitetura do Regression Lab
 
-## Base técnica proposta
+## Base técnica
 
 | Parte | Tecnologia |
 | --- | --- |
@@ -10,15 +10,15 @@
 | Verificação | JUnit, ArchUnit, MockMvc, Testcontainers com PostgreSQL, Vitest, Testing Library e Playwright. |
 | Distribuição | Docker Compose, GitHub Actions e contrato OpenAPI 3.1 versionado. |
 
-Fixar os patches, o Maven Wrapper, as versões de runtime e as imagens no primeiro incremento. As migrações, o Compose e o Testcontainers usam a mesma versão principal do PostgreSQL.
+O Maven Wrapper, o lockfile do npm e a configuração do Compose definem a base de execução. As migrações, o Compose e o Testcontainers usam a mesma versão principal do PostgreSQL.
 
-- Java 21 é compatível com a linha Spring Boot proposta. [Requisitos do Spring Boot](https://docs.spring.io/spring-boot/system-requirements.html)
+- Java 21 é compatível com a linha Spring Boot usada no projeto. [Requisitos do Spring Boot](https://docs.spring.io/spring-boot/system-requirements.html)
 - Node.js 24 combina suporte LTS com o ambiente de desenvolvimento Vite. [Ciclo do Node.js](https://nodejs.org/en/about/previous-releases) · [Requisitos do Vite](https://vite.dev/guide/)
 - PostgreSQL 18 pertence a uma linha com suporte. [Política de versões do PostgreSQL](https://www.postgresql.org/support/versioning/)
 
 ## Pacotes e responsabilidades
 
-O monorepo terá uma aplicação web e um backend organizado em um único contexto, `testmanagement`. A convenção da skill Go preserva o papel das camadas e o agrupamento por agregado. Cada classe ou record público tem um arquivo homônimo em `PascalCase`. Os pacotes usam minúsculas e métodos e variáveis usam `camelCase`.
+O monorepo reúne o frontend e o backend. O backend tem um contexto, `testmanagement`, com pacotes organizados por camada e agregado. Cada classe ou record público tem um arquivo homônimo em `PascalCase`. Os pacotes usam minúsculas. Métodos e variáveis usam `camelCase`.
 
 ```text
 backend/src/main/java/dev/regressionlab/
