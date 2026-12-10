@@ -9,4 +9,6 @@ public interface TestRunQueries {
     PageResult<TestRunOverview> list(TestRunStatus status, PageRequest page);
 
     Optional<TestRun> findById(UUID id);
+
+    boolean exists(UUID id);
 }

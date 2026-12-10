@@ -14,15 +14,15 @@ class TestCaseTest {
     @Test
     void validatesUnicodeLengthAndNormalizesOnlyTheEdges() {
         String title = "🙌".repeat(120);
-        TestCaseContent content = new TestCaseContent(title, List.of("  First   step  "), " Okay ");
+        TestCaseContent content = TestCaseContent.fromInput(title, List.of("  First   step  "), " Okay ");
         assertThat(content.title()).isEqualTo(title);
         assertThat(content.steps()).containsExactly("First   step");
         assertThat(content.expectedResult()).isEqualTo("Okay");
         assertThatExceptionOfType(DomainException.class)
-                .isThrownBy(() -> new TestCaseContent(title + " ", List.of("Step"), "Okay"))
+                .isThrownBy(() -> TestCaseContent.fromInput(title + " ", List.of("Step"), "Okay"))
                 .extracting(DomainException::field).isEqualTo("title");
         assertThatExceptionOfType(DomainException.class)
-                .isThrownBy(() -> new TestCaseContent("Title", List.of("   "), "Okay"))
+                .isThrownBy(() -> TestCaseContent.fromInput("Title", List.of("   "), "Okay"))
                 .extracting(DomainException::field).isEqualTo("steps[0]");
     }
 
@@ -30,12 +30,13 @@ class TestCaseTest {
     void archivedCasesCanBeReadAndRepeatedArchivalKeepsTheTimestamp() {
         TestCaseContent content = new TestCaseContent("Case", List.of("Step"), "Okay");
         TestCase created = TestCase.create(content, NOW);
-        TestCase archived = created.archive(NOW.plusSeconds(1));
+        TestCase archived = created.archive(1, NOW.plusSeconds(1));
 
         assertThat(archived.status()).isEqualTo(TestCaseStatus.ARCHIVED);
-        assertThat(archived.archive(NOW.plusSeconds(2))).isSameAs(archived);
+        assertThat(archived.revision()).isEqualTo(2);
+        assertThat(archived.archive(2, NOW.plusSeconds(2))).isSameAs(archived);
         assertThatExceptionOfType(DomainException.class)
-                .isThrownBy(() -> archived.edit(content, NOW.plusSeconds(2)))
+                .isThrownBy(() -> archived.edit(content, 2, NOW.plusSeconds(2)))
                 .extracting(DomainException::code).isEqualTo(DomainException.Code.TEST_CASE_ARCHIVED);
     }
 }

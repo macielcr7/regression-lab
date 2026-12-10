@@ -1,0 +1,11 @@
+services:
+  api:
+    networks:
+      default:
+        ipv4_address: ${REGRESSION_LAB_QA_API_IP:-172.30.148.10}
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${REGRESSION_LAB_QA_SUBNET:-172.30.148.0/24}

@@ -19,11 +19,13 @@ public final class UpdateTestCaseUseCase {
         this.clock = clock;
     }
 
-    public TestCase execute(UUID id, TestCaseContent content) {
+    public TestCase execute(UUID id, TestCaseContent content, long expectedRevision) {
         return transactions.execute(() -> {
             TestCase existing = repository.findByIdForUpdate(id).orElseThrow(ApplicationException::caseNotFound);
-            TestCase updated = existing.edit(content, clock.instant());
-            repository.save(updated);
+            TestCase updated = existing.edit(content, expectedRevision, clock.instant());
+            if (updated != existing) {
+                repository.save(updated);
+            }
             return updated;
         });
     }

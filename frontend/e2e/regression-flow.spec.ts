@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test'
 
-test('cria, executa e consulta uma regressão com histórico', async ({ page, request }, testInfo) => {
+test('preserva a falha e o defeito depois de reexecutar e encerrar uma rodada', async ({ page, request }, testInfo) => {
   const suffix = testInfo.project.name + '-' + Date.now()
   const title = 'Caso de regressão ' + suffix
   const version = 'v-qa-' + suffix
+  const defect = 'https://example.com/defeitos/42'
 
   await page.goto('/test-cases')
   await page.getByRole('link', { name: 'Novo caso' }).click()
@@ -34,8 +35,20 @@ test('cria, executa e consulta uma regressão com histórico', async ({ page, re
   await page.getByRole('button', { name: 'Salvar resultado' }).click()
   await expect(page.getByRole('alert')).toContainText('Preencha a observação')
   await page.getByLabel(/Observação/).fill('Desconto não aplicado.')
+  const defectInput = page.getByLabel(/Referência de defeito/)
+  await defectInput.fill('ftp://example.com/defeitos/42')
   await page.getByRole('button', { name: 'Salvar resultado' }).click()
-  await expect(page.getByRole('button', { name: 'Corrigir resultado de ' + title })).toBeVisible()
+  await expect(defectInput).toHaveAttribute('aria-invalid', 'true')
+  await expect(defectInput).toHaveAccessibleDescription('Informe um endereço HTTP ou HTTPS válido.')
+  await defectInput.fill(defect)
+  await page.getByRole('button', { name: 'Salvar resultado' }).click()
+
+  await page.getByRole('button', { name: 'Registrar nova tentativa de ' + title }).click()
+  await page.getByLabel('Resultado', { exact: true }).selectOption('PASSED')
+  await page.getByLabel(/Observação/).fill('Desconto aplicado na reexecução.')
+  await page.getByRole('button', { name: 'Salvar resultado' }).click()
+  const firstItem = page.getByRole('article').filter({ has: page.getByRole('heading', { name: '1. ' + title, exact: true }) })
+  await expect(firstItem.getByRole('button', { name: 'Histórico de tentativas (2)' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Registrar resultado de Aplicar cupom válido' }).click()
   await page.getByLabel('Resultado', { exact: true }).selectOption('PASSED')
@@ -59,12 +72,21 @@ test('cria, executa e consulta uma regressão com histórico', async ({ page, re
   await page.getByRole('link', { name: new RegExp(version) }).click()
   await page.reload()
   await expect(page.getByRole('heading', { name: '1. ' + title, exact: true })).toBeVisible()
-  await expect(page.getByText('Desconto não aplicado.', { exact: true })).toBeVisible()
+  await firstItem.getByRole('button', { name: 'Histórico de tentativas (2)' }).click()
+  const attempts = firstItem.locator('.attempt-list > li')
+  await expect(attempts).toHaveCount(2)
+  await expect(attempts.nth(0)).toContainText('Tentativa 2')
+  await expect(attempts.nth(0)).toContainText('Aprovado')
+  await expect(attempts.nth(0)).toContainText('Desconto aplicado na reexecução.')
+  await expect(attempts.nth(1)).toContainText('Tentativa 1')
+  await expect(attempts.nth(1)).toContainText('Reprovado')
+  await expect(attempts.nth(1)).toContainText('Desconto não aplicado.')
+  await expect(attempts.nth(1).getByRole('link', { name: 'Abrir referência de defeito' })).toHaveAttribute('href', defect)
   await expect(page.getByRole('button', { name: 'Encerrar rodada' })).toHaveCount(0)
   const response = await request.get(runPath)
   expect(response.ok()).toBe(true)
   expect(await response.json()).toMatchObject({
-    version, status: 'CLOSED', summary: { total: 2, pending: 0, passed: 1, failed: 1, blocked: 0 },
+    version, status: 'CLOSED', summary: { total: 2, pending: 0, passed: 2, failed: 0, blocked: 0 },
   })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })

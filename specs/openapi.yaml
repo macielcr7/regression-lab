@@ -1,8 +1,9 @@
 openapi: 3.1.0
 info:
   title: Regression Lab API
-  version: 0.1.0
-  description: Contrato proposto para a edição local de regressão manual.
+  version: 0.2.0
+  description: Contrato da edição local do Regression Lab v0.2. Os caminhos e os campos de leitura da v0.1.0 continuam disponíveis.
+    Algumas gravações passam a exigir If-Match e Idempotency-Key.
 servers:
   - url: http://localhost:3000
     description: Instalação local pelo Docker Compose.
@@ -15,7 +16,8 @@ tags:
 paths:
   /api/v1/test-cases:
     get:
-      tags: [Casos de teste]
+      tags:
+        - Casos de teste
       operationId: listTestCases
       summary: Listar casos de teste
       description: Ordenação decrescente por createdAt e id. Páginas além do total retornam uma lista vazia.
@@ -39,7 +41,8 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
     post:
-      tags: [Casos de teste]
+      tags:
+        - Casos de teste
       operationId: createTestCase
       summary: Criar um caso ativo
       requestBody:
@@ -56,25 +59,36 @@ paths:
               expectedResult: O total é atualizado com 10% de desconto.
       responses:
         '201':
-          description: Caso criado.
+          description: Caso criado. Um reenvio confirmado devolve o mesmo ID e Location com a representação atual.
           headers:
             Location:
               $ref: '#/components/headers/Location'
+            Idempotency-Replayed:
+              $ref: '#/components/headers/Idempotency-Replayed'
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/TestCaseResponse'
         '400':
           $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/IdempotencyKeyReused'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/WriteRetryable'
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
   /api/v1/test-cases/{caseId}:
     parameters:
       - $ref: '#/components/parameters/CaseId'
     get:
-      tags: [Casos de teste]
+      tags:
+        - Casos de teste
       operationId: getTestCase
       summary: Consultar um caso ativo ou arquivado
       responses:
@@ -87,7 +101,8 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
     put:
-      tags: [Casos de teste]
+      tags:
+        - Casos de teste
       operationId: updateTestCase
       summary: Substituir o conteúdo de um caso ativo
       requestBody:
@@ -109,18 +124,26 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '412':
+          $ref: '#/components/responses/RevisionConflict'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
         '500':
           $ref: '#/components/responses/InternalError'
+      parameters:
+        - $ref: '#/components/parameters/CaseIfMatch'
   /api/v1/test-cases/{caseId}/archive:
     parameters:
       - $ref: '#/components/parameters/CaseId'
     post:
-      tags: [Casos de teste]
+      tags:
+        - Casos de teste
       operationId: archiveTestCase
       summary: Arquivar um caso
-      description: Chamadas repetidas retornam o caso arquivado com o updatedAt da transição original.
+      description: Repetir o arquivamento com o ETag atual devolve o caso arquivado com a data original. Uma revisão
+        antiga recebe 412.
       responses:
         '200':
           $ref: '#/components/responses/TestCaseDetail'
@@ -128,16 +151,24 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '404':
           $ref: '#/components/responses/TestCaseNotFound'
+        '412':
+          $ref: '#/components/responses/RevisionConflict'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
         '500':
           $ref: '#/components/responses/InternalError'
+      parameters:
+        - $ref: '#/components/parameters/CaseIfMatch'
   /api/v1/test-runs:
     get:
-      tags: [Rodadas]
+      tags:
+        - Rodadas
       operationId: listTestRuns
       summary: Listar rodadas e seus totais
-      description: >
-        Sem filtro, lista abertas e encerradas. Ordenação decrescente por openedAt e id.
-        Páginas além do total retornam uma lista vazia.
+      description: 'Sem filtro, lista abertas e encerradas. Ordenação decrescente por openedAt e id. Páginas além
+        do total retornam uma lista vazia.
+
+        '
       parameters:
         - name: status
           in: query
@@ -157,7 +188,8 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
     post:
-      tags: [Rodadas]
+      tags:
+        - Rodadas
       operationId: openTestRun
       summary: Abrir uma rodada com casos ativos
       requestBody:
@@ -173,10 +205,13 @@ paths:
                 - 22222222-2222-4222-8222-222222222222
       responses:
         '201':
-          description: Rodada aberta e itens pendentes na ordem de seleção.
+          description: Rodada aberta e itens pendentes na ordem de seleção. Um reenvio confirmado devolve o mesmo
+            ID e Location com a representação atual.
           headers:
             Location:
               $ref: '#/components/headers/Location'
+            Idempotency-Replayed:
+              $ref: '#/components/headers/Idempotency-Replayed'
           content:
             application/json:
               schema:
@@ -186,6 +221,8 @@ paths:
                   $ref: '#/components/examples/OpenedTestRun'
         '400':
           $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/IdempotencyKeyReused'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
         '422':
@@ -204,11 +241,16 @@ paths:
                   - 22222222-2222-4222-8222-222222222222
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/WriteRetryable'
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
   /api/v1/test-runs/{runId}:
     parameters:
       - $ref: '#/components/parameters/RunId'
     get:
-      tags: [Rodadas]
+      tags:
+        - Rodadas
       operationId: getTestRun
       summary: Consultar a rodada e seus itens
       responses:
@@ -225,12 +267,13 @@ paths:
       - $ref: '#/components/parameters/RunId'
       - $ref: '#/components/parameters/ItemId'
     put:
-      tags: [Rodadas]
+      tags:
+        - Rodadas
       operationId: recordTestResult
-      summary: Gravar ou corrigir o resultado de um item
-      description: >
-        A operação substitui status e observação. A data do resultado é preservada
-        quando ambas as informações normalizadas coincidem com o resultado atual.
+      summary: Registrar uma tentativa e atualizar o resultado de um item
+      description: Um novo envio intencional acrescenta uma tentativa. Um reenvio confirmado com a mesma chave,
+        conteúdo e If-Match originais retorna o detalhe atual sem acrescentar tentativa. Cada item do detalhe contém
+        o resultEtag correspondente à sua revisão.
       requestBody:
         required: true
         content:
@@ -240,23 +283,29 @@ paths:
             example:
               status: FAILED
               note: O desconto permaneceu zerado após aplicar o cupom.
+              defectUrl: https://example.com/defeitos/QA-23
       responses:
         '200':
-          $ref: '#/components/responses/TestRunDetail'
+          description: Rodada de teste e itens na ordem de seleção.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestRunDetail'
+          headers:
+            Idempotency-Replayed:
+              $ref: '#/components/headers/Idempotency-Replayed'
         '400':
           $ref: '#/components/responses/ValidationError'
         '404':
-          description: Rodada ou item inexistente na combinação informada. Código TEST_RUN_NOT_FOUND ou TEST_RUN_ITEM_NOT_FOUND.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
+          $ref: '#/components/responses/TestRunOrItemNotFound'
         '409':
-          description: Rodada encerrada. Código TEST_RUN_CLOSED.
+          description: Rodada encerrada ou chave reutilizada com outro conteúdo. Código TEST_RUN_CLOSED ou IDEMPOTENCY_KEY_REUSED.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '412':
+          $ref: '#/components/responses/RevisionConflict'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
         '422':
@@ -271,13 +320,21 @@ paths:
                 status: 422
                 detail: A note is required for failed or blocked results.
                 code: RESULT_NOTE_REQUIRED
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/WriteRetryable'
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ResultIfMatch'
   /api/v1/test-runs/{runId}/close:
     parameters:
       - $ref: '#/components/parameters/RunId'
     post:
-      tags: [Rodadas]
+      tags:
+        - Rodadas
       operationId: closeTestRun
       summary: Encerrar uma rodada sem pendências
       description: Chamadas repetidas retornam a rodada encerrada com a data original.
@@ -294,6 +351,35 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/test-runs/{runId}/items/{itemId}/attempts:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+      - $ref: '#/components/parameters/ItemId'
+    get:
+      tags:
+        - Rodadas
+      operationId: listTestRunAttempts
+      summary: Consultar o histórico de tentativas do item
+      description: Ordenar por número decrescente. Um item pendente tem histórico vazio.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de tentativas.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestRunAttemptPage'
+              examples:
+                reexecucao:
+                  $ref: '#/components/examples/AttemptHistory'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/TestRunOrItemNotFound'
         '500':
           $ref: '#/components/responses/InternalError'
 components:
@@ -334,6 +420,32 @@ components:
       required: true
       schema:
         $ref: '#/components/schemas/Id'
+    CaseIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag obtido no detalhe ou na última alteração do caso.
+      schema:
+        $ref: '#/components/schemas/StrongTag'
+      example: '"case-11111111-1111-4111-8111-111111111111-1"'
+    ResultIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: Copiar o resultEtag do item no detalhe da rodada, incluindo as aspas.
+      schema:
+        $ref: '#/components/schemas/StrongTag'
+      example: '"result-44444444-4444-4444-8444-444444444444-0"'
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: UUID v4 gerado para cada operação intencional. Repetir a mesma operação com a mesma chave.
+      schema:
+        type: string
+        format: uuid
+        pattern: ^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-4[A-Fa-f0-9]{3}-[89aAbB][A-Fa-f0-9]{3}-[A-Fa-f0-9]{12}$
+      example: 99999999-9999-4999-8999-999999999999
   headers:
     Location:
       required: true
@@ -341,6 +453,22 @@ components:
       schema:
         type: string
         format: uri-reference
+    ETag:
+      required: true
+      description: Revisão do caso presente na resposta.
+      schema:
+        $ref: '#/components/schemas/StrongTag'
+    Idempotency-Replayed:
+      required: true
+      description: Indica se a operação recuperou uma gravação anterior.
+      schema:
+        type: boolean
+    Retry-After:
+      required: true
+      description: Esperar 1 segundo e repetir a solicitação com a mesma chave.
+      schema:
+        type: integer
+        const: 1
   responses:
     TestCaseDetail:
       description: Caso de teste.
@@ -348,6 +476,9 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/TestCaseResponse'
+      headers:
+        ETag:
+          $ref: '#/components/headers/ETag'
     TestRunDetail:
       description: Rodada de teste e itens na ordem de seleção.
       content:
@@ -355,11 +486,21 @@ components:
           schema:
             $ref: '#/components/schemas/TestRunDetail'
     ValidationError:
-      description: Dados ou parâmetros inválidos. Código VALIDATION_ERROR.
+      description: Dados ou parâmetros inválidos. Os códigos possíveis incluem VALIDATION_ERROR, INVALID_PRECONDITION,
+        IDEMPOTENCY_KEY_REQUIRED e INVALID_IDEMPOTENCY_KEY, conforme os cabeçalhos da operação.
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            detail: One or more fields have invalid content.
+            code: VALIDATION_ERROR
+            fieldErrors:
+              - field: title
+                message: This field contains an invalid character.
     TestCaseNotFound:
       description: Caso de teste inexistente. Código TEST_CASE_NOT_FOUND.
       content:
@@ -384,6 +525,63 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    PreconditionRequired:
+      description: A operação exige If-Match. Código PRECONDITION_REQUIRED.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Precondition Required
+            status: 428
+            detail: Read the current resource before retrying.
+            code: PRECONDITION_REQUIRED
+    RevisionConflict:
+      description: A revisão informada é anterior à revisão atual. Código REVISION_CONFLICT.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Precondition Failed
+            status: 412
+            detail: The resource revision changed.
+            code: REVISION_CONFLICT
+    IdempotencyKeyReused:
+      description: A chave já está associada a outro conteúdo no mesmo escopo. Código IDEMPOTENCY_KEY_REUSED.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Conflict
+            status: 409
+            detail: The key was used with different request data.
+            code: IDEMPOTENCY_KEY_REUSED
+    WriteRetryable:
+      description: A reserva concorrente alcançou o limite de espera. Código WRITE_RETRYABLE.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Service Unavailable
+            status: 503
+            detail: Retry with the original key.
+            code: WRITE_RETRYABLE
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/Retry-After'
+    TestRunOrItemNotFound:
+      description: Rodada ou item inexistente na combinação informada. Código TEST_RUN_NOT_FOUND ou TEST_RUN_ITEM_NOT_FOUND.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
   schemas:
     Id:
       type: string
@@ -393,21 +591,34 @@ components:
       format: date-time
       description: Data e hora em UTC, com sufixo Z.
     NullableTimestamp:
-      type: [string, "null"]
+      type:
+        - string
+        - 'null'
       format: date-time
       description: Data e hora em UTC, ou nulo enquanto o evento estiver pendente.
     TestCaseStatus:
       type: string
-      enum: [ACTIVE, ARCHIVED]
+      enum:
+        - ACTIVE
+        - ARCHIVED
     TestRunStatus:
       type: string
-      enum: [OPEN, CLOSED]
+      enum:
+        - OPEN
+        - CLOSED
     ExecutionStatus:
       type: string
-      enum: [PENDING, PASSED, FAILED, BLOCKED]
+      enum:
+        - PENDING
+        - PASSED
+        - FAILED
+        - BLOCKED
     RecordedStatus:
       type: string
-      enum: [PASSED, FAILED, BLOCKED]
+      enum:
+        - PASSED
+        - FAILED
+        - BLOCKED
     VersionLabel:
       type: string
       minLength: 1
@@ -433,24 +644,39 @@ components:
       maxLength: 1000
       description: Resultado esperado com conteúdo após aparar espaços em branco.
     ResultNote:
-      type: [string, "null"]
+      type:
+        - string
+        - 'null'
       maxLength: 1000
       description: Observação. Conteúdo em branco ou omitido é tratado como nulo.
     SaveTestCaseRequest:
       type: object
-      required: [title, steps, expectedResult]
+      required:
+        - title
+        - steps
+        - expectedResult
       properties:
         title:
           $ref: '#/components/schemas/TestCaseTitle'
+          pattern: ^[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]*$
         steps:
           $ref: '#/components/schemas/TestCaseSteps'
+          items:
+            pattern: ^[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]*$
         expectedResult:
           $ref: '#/components/schemas/ExpectedResult'
+          pattern: ^[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]*$
+      description: Contar o comprimento recebido em pontos de código. Validar os caracteres e aparar espaços nas
+        extremidades.
     TestCaseResponse:
       allOf:
-        - $ref: '#/components/schemas/SaveTestCaseRequest'
+        - $ref: '#/components/schemas/StoredCaseContent'
         - type: object
-          required: [id, status, createdAt, updatedAt]
+          required:
+            - id
+            - status
+            - createdAt
+            - updatedAt
           properties:
             id:
               $ref: '#/components/schemas/Id'
@@ -462,10 +688,13 @@ components:
               $ref: '#/components/schemas/Timestamp'
     OpenTestRunRequest:
       type: object
-      required: [version, caseIds]
+      required:
+        - version
+        - caseIds
       properties:
         version:
           $ref: '#/components/schemas/VersionLabel'
+          pattern: ^[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]*$
         caseIds:
           type: array
           minItems: 1
@@ -475,16 +704,31 @@ components:
             $ref: '#/components/schemas/Id'
     RecordTestResultRequest:
       type: object
-      required: [status]
+      required:
+        - status
       description: Status FAILED e BLOCKED exigem uma observação com conteúdo.
       properties:
         status:
           $ref: '#/components/schemas/RecordedStatus'
         note:
           $ref: '#/components/schemas/ResultNote'
+          pattern: ^[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]*$
+        defectUrl:
+          $ref: '#/components/schemas/DefectUrl'
     TestRunItem:
       type: object
-      required: [id, caseId, position, title, steps, expectedResult, status, note, recordedAt]
+      required:
+        - id
+        - caseId
+        - position
+        - title
+        - steps
+        - expectedResult
+        - status
+        - note
+        - recordedAt
+        - attemptCount
+        - resultEtag
       properties:
         id:
           $ref: '#/components/schemas/Id'
@@ -506,13 +750,24 @@ components:
           $ref: '#/components/schemas/ResultNote'
         recordedAt:
           $ref: '#/components/schemas/NullableTimestamp'
+        attemptCount:
+          type: integer
+          minimum: 0
+        resultEtag:
+          $ref: '#/components/schemas/StrongTag'
+          description: Valor para enviar em If-Match ao registrar um resultado neste item.
     ResultCount:
       type: integer
       minimum: 0
       maximum: 50
     TestRunSummary:
       type: object
-      required: [total, pending, passed, failed, blocked]
+      required:
+        - total
+        - pending
+        - passed
+        - failed
+        - blocked
       description: O total corresponde à soma das quatro contagens.
       properties:
         total:
@@ -529,7 +784,13 @@ components:
           $ref: '#/components/schemas/ResultCount'
     TestRunListEntry:
       type: object
-      required: [id, version, status, openedAt, closedAt, summary]
+      required:
+        - id
+        - version
+        - status
+        - openedAt
+        - closedAt
+        - summary
       properties:
         id:
           $ref: '#/components/schemas/Id'
@@ -547,7 +808,8 @@ components:
       allOf:
         - $ref: '#/components/schemas/TestRunListEntry'
         - type: object
-          required: [items]
+          required:
+            - items
           properties:
             items:
               type: array
@@ -557,7 +819,11 @@ components:
                 $ref: '#/components/schemas/TestRunItem'
     PageMetadata:
       type: object
-      required: [page, size, totalElements, totalPages]
+      required:
+        - page
+        - size
+        - totalElements
+        - totalPages
       properties:
         page:
           type: integer
@@ -577,7 +843,8 @@ components:
       allOf:
         - $ref: '#/components/schemas/PageMetadata'
         - type: object
-          required: [items]
+          required:
+            - items
           properties:
             items:
               type: array
@@ -588,7 +855,8 @@ components:
       allOf:
         - $ref: '#/components/schemas/PageMetadata'
         - type: object
-          required: [items]
+          required:
+            - items
           properties:
             items:
               type: array
@@ -597,11 +865,16 @@ components:
                 $ref: '#/components/schemas/TestRunListEntry'
     Problem:
       type: object
-      required: [type, title, status, detail, code]
+      required:
+        - title
+        - status
+        - detail
+        - code
       properties:
         type:
           type: string
           format: uri-reference
+          default: about:blank
         title:
           type: string
         status:
@@ -624,16 +897,26 @@ components:
             - RESULT_NOTE_REQUIRED
             - UNSUPPORTED_MEDIA_TYPE
             - INTERNAL_ERROR
+            - PRECONDITION_REQUIRED
+            - INVALID_PRECONDITION
+            - REVISION_CONFLICT
+            - IDEMPOTENCY_KEY_REQUIRED
+            - INVALID_IDEMPOTENCY_KEY
+            - IDEMPOTENCY_KEY_REUSED
+            - WRITE_RETRYABLE
         fieldErrors:
           type: array
           description: Campos a corrigir em uma falha de validação.
           items:
             type: object
-            required: [field, message]
+            required:
+              - field
+              - message
             properties:
               field:
                 type: string
-                examples: ['steps[0]']
+                examples:
+                  - steps[0]
               message:
                 type: string
         unavailableCaseIds:
@@ -643,6 +926,77 @@ components:
           description: IDs indisponíveis na ordem da seleção, em uma falha TEST_CASE_UNAVAILABLE.
           items:
             $ref: '#/components/schemas/Id'
+    StrongTag:
+      type: string
+      pattern: ^"[A-Za-z0-9._:-]{1,128}"$
+      description: Identificador forte opaco com aspas. Cada gravação usa um único valor.
+      examples:
+        - '"case-11111111-1111-4111-8111-111111111111-1"'
+        - '"result-44444444-4444-4444-8444-444444444444-0"'
+    StoredCaseContent:
+      type: object
+      required:
+        - title
+        - steps
+        - expectedResult
+      properties:
+        title:
+          $ref: '#/components/schemas/TestCaseTitle'
+        steps:
+          $ref: '#/components/schemas/TestCaseSteps'
+        expectedResult:
+          $ref: '#/components/schemas/ExpectedResult'
+      description: Conteúdo persistido do caso. As novas restrições de entrada se aplicam às gravações da v0.2.
+    DefectUrl:
+      type:
+        - string
+        - 'null'
+      format: uri
+      maxLength: 500
+      pattern: ^[hH][tT][tT][pP][sS]?://[^\s]+$
+      description: Referência opcional. Usar URL absoluta HTTP ou HTTPS com host, sem espaços nem credenciais.
+    TestRunAttempt:
+      type: object
+      required:
+        - id
+        - number
+        - status
+        - note
+        - defectUrl
+        - recordedAt
+        - origin
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        number:
+          type: integer
+          minimum: 1
+        status:
+          $ref: '#/components/schemas/RecordedStatus'
+        note:
+          $ref: '#/components/schemas/ResultNote'
+        defectUrl:
+          $ref: '#/components/schemas/DefectUrl'
+        recordedAt:
+          $ref: '#/components/schemas/Timestamp'
+        origin:
+          type: string
+          enum:
+            - MIGRATED
+            - RECORDED
+          description: Resultado registrado na v0.1.0 e migrado ou execução gravada na v0.2.
+    TestRunAttemptPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMetadata'
+        - type: object
+          required:
+            - items
+          properties:
+            items:
+              type: array
+              maxItems: 50
+              items:
+                $ref: '#/components/schemas/TestRunAttempt'
   examples:
     OpenedTestRun:
       summary: Uma rodada recém-aberta com os dois casos de demonstração.
@@ -670,6 +1024,8 @@ components:
             status: PENDING
             note: null
             recordedAt: null
+            attemptCount: 0
+            resultEtag: '"result-44444444-4444-4444-8444-444444444444-0"'
           - id: 55555555-5555-4555-8555-555555555555
             caseId: 22222222-2222-4222-8222-222222222222
             position: 2
@@ -681,3 +1037,27 @@ components:
             status: PENDING
             note: null
             recordedAt: null
+            attemptCount: 0
+            resultEtag: '"result-55555555-5555-4555-8555-555555555555-0"'
+    AttemptHistory:
+      summary: Uma reprovação seguida de reexecução aprovada.
+      value:
+        page: 0
+        size: 20
+        totalElements: 2
+        totalPages: 1
+        items:
+          - id: 77777777-7777-4777-8777-777777777777
+            number: 2
+            status: PASSED
+            note: Reexecução após a correção.
+            defectUrl: null
+            recordedAt: '2026-01-15T14:30:00Z'
+            origin: RECORDED
+          - id: 66666666-6666-4666-8666-666666666666
+            number: 1
+            status: FAILED
+            note: O desconto permaneceu zerado.
+            defectUrl: https://example.com/defeitos/QA-23
+            recordedAt: '2026-01-15T13:40:00Z'
+            origin: RECORDED

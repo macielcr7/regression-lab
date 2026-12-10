@@ -82,4 +82,11 @@ public class JpaTestRunRepository implements TestRunRepository, TestRunQueries {
                 """, TestRunJpaEntity.class)
                 .setParameter("id", id).getResultList().stream().findFirst().map(TestRunJpaEntity::toDomain);
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean exists(UUID id) {
+        return entityManager.createQuery("select count(r) from TestRunJpaEntity r where r.id = :id", Long.class)
+                .setParameter("id", id).getSingleResult() > 0;
+    }
 }

@@ -1,10 +1,20 @@
 # Regression Lab
 
-**Documentação da versão `v0.1.0`**
+**Documentação da versão `v0.2.0`**
 
 O Regression Lab é uma ferramenta de regressão manual por versão. Um QA mantém um catálogo de casos, seleciona quais executar em uma rodada, registra os resultados e consulta o histórico com as instruções usadas naquela execução. A edição de demonstração em Docker Compose permite que outros QAs pratiquem testes de interface, de API e de automação.
 
-## Funcionalidades da versão
+## v0.2.0
+
+| Documento | Conteúdo |
+| --- | --- |
+| [Planejamento da v0.2](v0.2/README.md) e [plano de entrega](v0.2/delivery-plan.md) | Especificações 005 a 009, dependências e evidências por tarefa. |
+| [Arquitetura e migração](v0.2/architecture.md) | Revisões, transações, chaves de idempotência e tentativas. |
+| [Plano de testes](v0.2/qa/test-plan.md) | Matriz de aceitação, reproduções da v0.1.0 e execução em instância isolada. |
+| [Guia operacional e de migração](v0.2/operations-plan.md) | Configuração, adaptação de clientes HTTP, atualização, backup, restauração e diagnóstico. |
+| [Contrato OpenAPI](../specs/openapi.yaml) | Rotas, cabeçalhos, esquemas, erros e exemplos da API REST. |
+
+## Funcionalidades da v0.1.0
 
 | Entrega | O que o QA consegue fazer |
 | --- | --- |
@@ -19,19 +29,18 @@ O Regression Lab é uma ferramenta de regressão manual por versão. Um QA mant�
 | --- | --- |
 | Uso | Instalação local, com acesso direto, um catálogo compartilhado na instalação e identificação de versões por um rótulo livre, como `v1.2.0`. |
 | Histórico | A rodada guarda uma cópia do título, dos passos e do resultado esperado de cada caso. Arquivar um caso o retira da seleção de novas rodadas. |
-| Resultados | Reprovação e bloqueio exigem observação. Todos os resultados podem ser corrigidos enquanto a rodada estiver aberta. O encerramento exige um resultado para cada item. |
+| Resultados | Reprovação e bloqueio exigem observação. Enquanto a rodada estiver aberta, cada reexecução registra uma nova tentativa. O encerramento exige um resultado para cada item. |
 | Arquitetura | Um monorepo com `backend/` em Java e Spring Boot e `frontend/` em React e TypeScript. PostgreSQL, Flyway e Docker Compose completam a execução local. |
 | Convenções | Código e contratos em inglês. Interface, guia e cenários de QA em português. Um contexto `testmanagement`, com classes Java nomeadas pelo papel que exercem. |
 | Interface | Os [fluxos da interface](design/interaction-flows.md) descrevem as telas, a navegação e os estados de cada operação. |
 | Distribuição | Código público sob licença MIT e demonstração local com Docker Compose. |
 
-## Documentos de trabalho
+## Documentos da primeira entrega
 
 | Documento | Conteúdo |
 | --- | --- |
 | [Plano de entrega](delivery-plan.md) | Ordem de execução, dependências, tarefas da fundação ao empacotamento e critérios de conclusão. |
 | [Arquitetura e convenções](architecture.md) | Fronteiras dos pacotes Java, modelo de dados, transações e estrutura React. |
-| [Contrato OpenAPI](../specs/openapi.yaml) | Rotas, parâmetros, esquemas, códigos de erro e exemplos da API REST. |
 | [Plano da primeira entrega](../specs/001-open-test-run/plan.md) e [tarefas](../specs/001-open-test-run/tasks.md) | Implementação de ponta a ponta da abertura de uma rodada com casos de demonstração. |
 | [Plano de testes](qa/test-plan.md) | Cobertura dos critérios de aceitação, roteiro manual reproduzível e verificação da versão. |
 

@@ -28,6 +28,9 @@ const errorMessages: Record<string, string> = {
   TEST_RUN_CLOSED: 'Esta rodada já foi encerrada.',
   RESULT_NOTE_REQUIRED: 'Preencha a observação para este resultado.',
   VALIDATION_ERROR: 'Confira os dados preenchidos e tente novamente.',
+  REVISION_CONFLICT: 'Outra alteração foi salva. Consulte a versão atual para revisar seu rascunho.',
+  WRITE_RETRYABLE: 'A gravação ainda pode estar em andamento. Aguarde um momento e reenvie os mesmos dados.',
+  IDEMPOTENCY_KEY_REUSED: 'Este envio já foi registrado com outros dados. Revise a operação antes de tentar novamente.',
 }
 
 export function getErrorMessage(error: unknown, fallback: string): string {
@@ -38,6 +41,10 @@ export function getErrorMessage(error: unknown, fallback: string): string {
 }
 
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+  return (await apiResponse<T>(path, options)).data
+}
+
+export async function apiResponse<T>(path: string, options: RequestInit = {}): Promise<{ data: T; headers: Headers }> {
   const headers = new Headers(options.headers)
   headers.set('Accept', 'application/json, application/problem+json')
   if (options.body) {
@@ -49,7 +56,14 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     const problem: Problem = await response.json().catch(() => ({}))
     throw new ApiError(response.status, problem ?? {})
   }
-  return response.json()
+  return { data: await response.json() as T, headers: response.headers }
+}
+
+export function fieldValidationMessage(error: unknown, field: string): string | undefined {
+  return error instanceof ApiError && error.problem.code === 'VALIDATION_ERROR'
+    && error.problem.fieldErrors?.some((item) => item.field === field)
+    ? 'Confira os caracteres e o comprimento deste campo.'
+    : undefined
 }
 
 export function pageQuery(status: string | undefined, page: number): string {

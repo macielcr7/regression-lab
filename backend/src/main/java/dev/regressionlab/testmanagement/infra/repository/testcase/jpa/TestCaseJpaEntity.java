@@ -32,6 +32,7 @@ class TestCaseJpaEntity {
     private Instant createdAt;
     @Column(name = "updated_at")
     private Instant updatedAt;
+    private long revision;
 
     protected TestCaseJpaEntity() {
     }
@@ -48,9 +49,10 @@ class TestCaseJpaEntity {
         expectedResult = testCase.content().expectedResult();
         status = testCase.status();
         updatedAt = testCase.updatedAt();
+        revision = testCase.revision();
     }
 
     TestCase toDomain() {
-        return new TestCase(id, new TestCaseContent(title, steps, expectedResult), status, createdAt, updatedAt);
+        return new TestCase(id, new TestCaseContent(title, steps, expectedResult), status, createdAt, updatedAt, revision);
     }
 }

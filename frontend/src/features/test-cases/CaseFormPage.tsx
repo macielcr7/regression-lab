@@ -2,12 +2,13 @@ import { Archive, ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ApiError, getErrorMessage } from '../../shared/api'
+import { ApiError, fieldValidationMessage, getErrorMessage } from '../../shared/api'
 import { BackLink, ConfirmDialog, ErrorNotice, FieldError, Loading, PageHeading } from '../../shared/components'
 import { formatDate, isRequiredText } from '../../shared/format'
 import { useResource } from '../../shared/useResource'
+import { useWriteKey } from '../../shared/useWriteKey'
 import { testCasesApi } from './testCasesApi'
-import type { TestCase } from './testCasesApi'
+import type { TestCaseDetail } from './testCasesApi'
 
 export function CaseFormPage() {
   const { caseId } = useParams()
@@ -49,7 +50,7 @@ function EditCase({ caseId, backTo }: { caseId: string; backTo: string }) {
 
 type Step = { id: number; text: string }
 
-function CaseForm({ existing, backTo }: { existing?: TestCase; backTo: string }) {
+function CaseForm({ existing, backTo }: { existing?: TestCaseDetail; backTo: string }) {
   const navigate = useNavigate()
   const [title, setTitle] = useState(existing?.title ?? '')
   const [steps, setSteps] = useState<Step[]>(() => (existing?.steps ?? ['']).map((text, id) => ({ id, text })))
@@ -59,12 +60,17 @@ function CaseForm({ existing, backTo }: { existing?: TestCase; backTo: string })
   const [notice, setNotice] = useState<string>()
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [conflict, setConflict] = useState<'edit' | 'archive'>()
+  const [latest, setLatest] = useState<TestCaseDetail>()
+  const writeKey = useWriteKey()
 
   function setStep(id: number, text: string) {
+    writeKey.reset()
     setSteps((current) => current.map((step) => step.id === id ? { id, text } : step))
   }
 
   function moveStep(index: number, offset: number) {
+    writeKey.reset()
     setSteps((current) => {
       const next = [...current]
       const [step] = next.splice(index, 1)
@@ -74,8 +80,7 @@ function CaseForm({ existing, backTo }: { existing?: TestCase; backTo: string })
     setErrors({})
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  async function save(revision = existing?.etag ?? '') {
     if (busy) return
     const next: Record<string, string> = {}
     if (!isRequiredText(title, 120)) next.title = 'Informe um título de até 120 caracteres.'
@@ -90,25 +95,37 @@ function CaseForm({ existing, backTo }: { existing?: TestCase; backTo: string })
     setBusy(true)
     const content = { title, steps: steps.map((step) => step.text), expectedResult }
     try {
-      if (existing) await testCasesApi.update(existing.id, content)
-      else await testCasesApi.create(content)
+      if (existing) await testCasesApi.update(existing.id, content, revision)
+      else await testCasesApi.create(content, writeKey.get())
       navigate(backTo)
     } catch (error) {
-      setNotice(getErrorMessage(error, 'Não foi possível salvar o caso.'))
+      if (showConflict(error, 'edit')) return
+      const invalidFields: Record<string, string> = {}
+      const comparisons = [['title', 'title'], ['expectedResult', 'expectedResult'],
+        ...steps.map(({ id }, index) => ['steps[' + index + ']', 'step-' + id])]
+      for (const [field, input] of comparisons) {
+        const message = fieldValidationMessage(error, field)
+        if (message) invalidFields[input] = message
+      }
+      setErrors(invalidFields)
+      if (!Object.keys(invalidFields).length) {
+        setNotice(getErrorMessage(error, 'Não foi possível confirmar o salvamento. Você pode reenviar os mesmos dados.'))
+      }
     } finally {
       setBusy(false)
     }
   }
 
-  async function archive() {
+  async function archive(revision = existing?.etag ?? '') {
     setConfirming(false)
     if (!existing || busy) return
     setBusy(true)
     setNotice(undefined)
     try {
-      await testCasesApi.archive(existing.id)
+      await testCasesApi.archive(existing.id, revision)
       navigate('/test-cases?status=ARCHIVED')
     } catch (error) {
+      if (showConflict(error, 'archive')) return
       const message = getErrorMessage(error, 'Não foi possível arquivar o caso.')
       setNotice(error instanceof ApiError ? message : 'Confira o catálogo antes de tentar arquivar novamente.')
     } finally {
@@ -116,17 +133,60 @@ function CaseForm({ existing, backTo }: { existing?: TestCase; backTo: string })
     }
   }
 
+  function showConflict(error: unknown, action: 'edit' | 'archive') {
+    if (!(error instanceof ApiError) || error.status !== 412) return false
+    setConflict(action)
+    setLatest(undefined)
+    return true
+  }
+
+  async function consultCurrent() {
+    if (!existing || busy) return
+    setBusy(true)
+    setNotice(undefined)
+    try {
+      setLatest(await testCasesApi.get(existing.id))
+    } catch (error) {
+      setNotice(getErrorMessage(error, 'Não foi possível consultar a versão atual.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!conflict) void save()
+  }
+
   return (
     <>
       <PageHeading title={existing ? 'Editar caso de teste' : 'Novo caso de teste'}
-        action={existing && <button type="button" className="button secondary" disabled={busy} onClick={() => setConfirming(true)}>
+        action={existing && <button type="button" className="button secondary" disabled={busy || !!conflict} onClick={() => setConfirming(true)}>
           <Archive size={17} aria-hidden="true" />Arquivar caso
         </button>} />
       <form noValidate onSubmit={submit} className="form-layout">
         {notice && <ErrorNotice>{notice}</ErrorNotice>}
+        {conflict && <section className="panel form-panel conflict-review" aria-label="Revisão do caso">
+          <ErrorNotice>Outra alteração foi salva. Consulte a versão atual para revisar seu rascunho.</ErrorNotice>
+          {!latest && <button type="button" className="button secondary" disabled={busy} onClick={consultCurrent}>
+            Consultar versão atual
+          </button>}
+          {latest && <>
+            <h2>Versão atual do caso</h2>
+            <p><strong>{latest.title}</strong></p>
+            <ol className="steps-view">{latest.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
+            <p>{latest.expectedResult}</p>
+            {latest.status === 'ARCHIVED' && <p>Este caso está arquivado.</p>}
+            <button type="button" className="button secondary"
+              disabled={busy || (conflict === 'edit' && latest.status === 'ARCHIVED')}
+              onClick={() => { if (conflict === 'edit') void save(latest.etag); else void archive(latest.etag) }}>
+              {conflict === 'edit' ? 'Reaplicar alteração' : 'Confirmar arquivamento nesta revisão'}
+            </button>
+          </>}
+        </section>}
         <section className="panel form-panel">
           <label htmlFor="case-title">Título</label>
-          <input id="case-title" value={title} onChange={(event) => setTitle(event.target.value)}
+          <input id="case-title" value={title} onChange={(event) => { writeKey.reset(); setTitle(event.target.value) }}
             aria-required aria-invalid={!!errors.title} aria-describedby={errors.title ? 'case-title-error' : undefined} disabled={busy} />
           <FieldError id="case-title-error" message={errors.title} />
         </section>
@@ -136,6 +196,7 @@ function CaseForm({ existing, backTo }: { existing?: TestCase; backTo: string })
           <div className="section-heading">
             <h2>Passos</h2>
             <button type="button" className="button secondary" disabled={busy || steps.length >= 20} onClick={() => {
+              writeKey.reset()
               const id = nextId.current++
               setSteps((current) => [...current, { id, text: '' }])
             }}><Plus size={16} aria-hidden="true" />Adicionar passo</button>
@@ -156,7 +217,10 @@ function CaseForm({ existing, backTo }: { existing?: TestCase; backTo: string })
                   <button className="button secondary icon-button" type="button" aria-label={'Descer passo ' + (index + 1)}
                     disabled={busy || index === steps.length - 1} onClick={() => moveStep(index, 1)}><ArrowDown size={16} aria-hidden="true" /></button>
                   <button className="button secondary icon-button" type="button" aria-label={'Remover passo ' + (index + 1)}
-                    disabled={busy || steps.length === 1} onClick={() => setSteps((current) => current.filter((step) => step.id !== id))}>
+                    disabled={busy || steps.length === 1} onClick={() => {
+                      writeKey.reset()
+                      setSteps((current) => current.filter((step) => step.id !== id))
+                    }}>
                     <Trash2 size={16} aria-hidden="true" />
                   </button>
                 </div>
@@ -167,7 +231,8 @@ function CaseForm({ existing, backTo }: { existing?: TestCase; backTo: string })
 
         <section className="panel form-panel">
           <label htmlFor="case-expected">Resultado esperado</label>
-          <textarea id="case-expected" rows={4} value={expectedResult} onChange={(event) => setExpectedResult(event.target.value)}
+          <textarea id="case-expected" rows={4} value={expectedResult}
+            onChange={(event) => { writeKey.reset(); setExpectedResult(event.target.value) }}
             aria-required aria-invalid={!!errors.expectedResult}
             aria-describedby={errors.expectedResult ? 'case-expected-error' : undefined} disabled={busy} />
           <FieldError id="case-expected-error" message={errors.expectedResult} />
@@ -175,11 +240,11 @@ function CaseForm({ existing, backTo }: { existing?: TestCase; backTo: string })
 
         <div className="actions">
           <Link to={backTo} className="button secondary">Cancelar</Link>
-          <button type="submit" className="button primary" disabled={busy}>{busy ? 'Salvando…' : 'Salvar caso'}</button>
+          <button type="submit" className="button primary" disabled={busy || !!conflict}>{busy ? 'Salvando…' : 'Salvar caso'}</button>
         </div>
       </form>
       {confirming && <ConfirmDialog title="Arquivar este caso?" confirmLabel="Confirmar arquivamento"
-        onCancel={() => setConfirming(false)} onConfirm={archive}>
+        onCancel={() => setConfirming(false)} onConfirm={() => void archive()}>
         O caso sai da seleção de novas rodadas e continua disponível nas rodadas anteriores.
       </ConfirmDialog>}
     </>

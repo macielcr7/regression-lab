@@ -1,6 +1,6 @@
-# Plano de testes
+# Plano de testes da v0.1.0
 
-O QA consegue usar os mesmos casos de demonstração para testar a interface, a API e o fluxo completo. O CI usa um banco novo e descarta a instância após a execução.
+Este é o roteiro da primeira versão. Os cabeçalhos exigidos nas gravações, os cenários de tentativas e os comandos de verificação atuais estão no [plano de testes da v0.2](../v0.2/qa/test-plan.md).
 
 ## Dados de demonstração
 

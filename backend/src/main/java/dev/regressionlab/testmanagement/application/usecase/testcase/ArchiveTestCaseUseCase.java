@@ -18,10 +18,10 @@ public final class ArchiveTestCaseUseCase {
         this.clock = clock;
     }
 
-    public TestCase execute(UUID id) {
+    public TestCase execute(UUID id, long expectedRevision) {
         return transactions.execute(() -> {
             TestCase existing = repository.findByIdForUpdate(id).orElseThrow(ApplicationException::caseNotFound);
-            TestCase archived = existing.archive(clock.instant());
+            TestCase archived = existing.archive(expectedRevision, clock.instant());
             if (archived != existing) {
                 repository.save(archived);
             }

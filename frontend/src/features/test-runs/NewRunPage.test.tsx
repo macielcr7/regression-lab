@@ -38,7 +38,7 @@ describe('Nova rodada', () => {
     expect(screen.getByText('2 selecionados')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Abrir rodada' }))
-    await waitFor(() => expect(open).toHaveBeenCalledWith('v1.2.0', ['first', 'second']))
+    await waitFor(() => expect(open).toHaveBeenCalledWith('v1.2.0', ['first', 'second'], expect.any(String)))
     expect(await screen.findByRole('alert')).toHaveTextContent('Segundo caso')
     expect(screen.getByLabelText('Versão')).toHaveValue('v1.2.0')
     expect(screen.getByText('1 selecionado')).toBeInTheDocument()

@@ -4,10 +4,11 @@ import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { testCasesApi } from '../test-cases/testCasesApi'
 import type { TestCase } from '../test-cases/testCasesApi'
-import { ApiError, getErrorMessage } from '../../shared/api'
+import { ApiError, fieldValidationMessage, getErrorMessage } from '../../shared/api'
 import { BackLink, Empty, ErrorNotice, FieldError, Loading, PageHeading, Pagination } from '../../shared/components'
 import { isRequiredText } from '../../shared/format'
 import { useResource } from '../../shared/useResource'
+import { useWriteKey } from '../../shared/useWriteKey'
 import { testRunsApi } from './testRunsApi'
 
 export function NewRunPage() {
@@ -16,12 +17,14 @@ export function NewRunPage() {
   const [page, setPage] = useState(0)
   const [selection, setSelection] = useState<TestCase[]>([])
   const [fields, setFields] = useState<{ version?: string; caseIds?: string }>({})
-  const [notice, setNotice] = useState<{ text: string; checkList?: boolean }>()
+  const [notice, setNotice] = useState<string>()
   const [saving, setSaving] = useState(false)
   const load = useCallback((signal: AbortSignal) => testCasesApi.list('ACTIVE', page, signal), [page])
   const { state, retry } = useResource(load)
+  const writeKey = useWriteKey()
 
   function toggle(testCase: TestCase) {
+    writeKey.reset()
     setSelection((current) => current.some(({ id }) => id === testCase.id)
       ? current.filter(({ id }) => id !== testCase.id)
       : [...current, testCase])
@@ -42,7 +45,7 @@ export function NewRunPage() {
 
     setSaving(true)
     try {
-      const run = await testRunsApi.open(version, selection.map(({ id }) => id))
+      const run = await testRunsApi.open(version, selection.map(({ id }) => id), writeKey.get())
       navigate('/runs/' + run.id)
     } catch (error) {
       if (error instanceof ApiError && error.problem.code === 'TEST_CASE_UNAVAILABLE') {
@@ -50,11 +53,16 @@ export function NewRunPage() {
         const titles = selection.filter(({ id }) => unavailable.has(id)).map(({ title }) => title)
         setSelection((current) => current.filter(({ id }) => !unavailable.has(id)))
         const detail = titles.length ? 'Casos indisponíveis: ' + titles.join(', ') + '.' : ''
-        setNotice({ text: (detail + ' ' + getErrorMessage(error, 'Revise a seleção.')).trim() })
+        setNotice((detail + ' ' + getErrorMessage(error, 'Revise a seleção.')).trim())
+        writeKey.reset()
         retry()
       } else {
-        const checkList = !(error instanceof ApiError) || error.status >= 500
-        setNotice({ text: getErrorMessage(error, 'Não foi possível confirmar a abertura da rodada.'), checkList })
+        const versionError = fieldValidationMessage(error, 'version')
+        const caseError = fieldValidationMessage(error, 'caseIds')
+        setFields({ version: versionError, caseIds: caseError })
+        if (!versionError && !caseError) {
+          setNotice(getErrorMessage(error, 'Não foi possível confirmar a abertura. Você pode reenviar os mesmos dados.'))
+        }
       }
     } finally {
       setSaving(false)
@@ -66,11 +74,15 @@ export function NewRunPage() {
       <BackLink to="/runs">Rodadas</BackLink>
       <PageHeading title="Nova rodada" description="Informe a versão e escolha os casos que serão executados." />
       <form onSubmit={submit} noValidate className="form-layout">
-        {notice && <ErrorNotice>{notice.text}{notice.checkList && <> <Link to="/runs">Confira a lista de rodadas</Link> antes de reenviar.</>}</ErrorNotice>}
+        {notice && <ErrorNotice>{notice}</ErrorNotice>}
         <section className="panel form-panel">
           <label htmlFor="run-version">Versão</label>
           <input id="run-version" value={version} placeholder="Ex. v1.2.0" aria-required
-            onChange={(event) => { setVersion(event.target.value); setFields((current) => ({ ...current, version: undefined })) }}
+            onChange={(event) => {
+              writeKey.reset()
+              setVersion(event.target.value)
+              setFields((current) => ({ ...current, version: undefined }))
+            }}
             aria-invalid={!!fields.version} aria-describedby={fields.version ? 'version-error' : undefined} disabled={saving} />
           <FieldError id="version-error" message={fields.version} />
         </section>

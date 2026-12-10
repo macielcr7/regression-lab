@@ -3,7 +3,7 @@ package dev.regressionlab.testmanagement.domain;
 public final class DomainException extends RuntimeException {
     public enum Code {
         VALIDATION_ERROR, TEST_CASE_ARCHIVED, TEST_RUN_CLOSED, TEST_RUN_PENDING_ITEMS,
-        TEST_RUN_ITEM_NOT_FOUND, RESULT_NOTE_REQUIRED
+        TEST_RUN_ITEM_NOT_FOUND, RESULT_NOTE_REQUIRED, REVISION_CONFLICT
     }
 
     private final Code code;
@@ -21,6 +21,10 @@ public final class DomainException extends RuntimeException {
 
     public static DomainException invalid(String field, String message) {
         return new DomainException(Code.VALIDATION_ERROR, field, message);
+    }
+
+    public static DomainException revisionConflict() {
+        return new DomainException(Code.REVISION_CONFLICT, "The resource revision changed.");
     }
 
     public Code code() {

@@ -5,6 +5,7 @@ import dev.regressionlab.testmanagement.domain.DomainException;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -27,6 +28,7 @@ class ApiExceptionHandler {
             case TEST_RUN_ITEM_NOT_FOUND -> 404;
             case TEST_CASE_ARCHIVED, TEST_RUN_CLOSED, TEST_RUN_PENDING_ITEMS -> 409;
             case RESULT_NOTE_REQUIRED -> 422;
+            case REVISION_CONFLICT -> 412;
         };
         ProblemDetail problem = problem(status, exception.code().name(), exception.getMessage());
         if (exception.field() != null) {
@@ -37,17 +39,34 @@ class ApiExceptionHandler {
 
     @ExceptionHandler(ApplicationException.class)
     ResponseEntity<ProblemDetail> application(ApplicationException exception) {
-        int status = exception.code() == ApplicationException.Code.TEST_CASE_UNAVAILABLE ? 422 : 404;
+        int status = switch (exception.code()) {
+            case TEST_CASE_NOT_FOUND, TEST_RUN_NOT_FOUND -> 404;
+            case TEST_CASE_UNAVAILABLE -> 422;
+            case IDEMPOTENCY_KEY_REUSED -> 409;
+            case WRITE_RETRYABLE -> 503;
+        };
         ProblemDetail problem = problem(status, exception.code().name(), exception.getMessage());
         if (!exception.unavailableCaseIds().isEmpty()) {
             problem.setProperty("unavailableCaseIds", exception.unavailableCaseIds());
         }
+        if (status == 503) {
+            return ResponseEntity.status(status).header(HttpHeaders.RETRY_AFTER, "1")
+                    .contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problem);
+        }
         return response(problem);
+    }
+
+    @ExceptionHandler(ApiInputException.class)
+    ResponseEntity<ProblemDetail> input(ApiInputException exception) {
+        return response(problem(exception.status(), exception.code(), exception.getMessage()));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<ProblemDetail> malformed() {
-        return response(problem(400, "VALIDATION_ERROR", "Provide a JSON body with the expected fields and types."));
+        String message = "Provide a JSON body with the expected fields and types.";
+        ProblemDetail problem = problem(400, "VALIDATION_ERROR", message);
+        problem.setProperty("fieldErrors", List.of(new FieldError("body", message)));
+        return response(problem);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

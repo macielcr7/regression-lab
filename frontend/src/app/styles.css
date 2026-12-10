@@ -148,6 +148,13 @@ progress::-moz-progress-bar { background: var(--primary); border-radius: 2rem; }
 .expected, .result-note { margin-top: 0.7rem; padding: 0.7rem 0.85rem; background: #f4f7fc; border-radius: 0.4rem; }
 .expected p, .result-note p { margin-top: 0.15rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .recorded-at { font-size: 0.8rem; margin-top: 0.55rem; }
+.attempt-history { margin-top: 0.8rem; }
+.attempt-list { display: grid; gap: 0.6rem; padding: 0; margin-top: 0.65rem; list-style: none; }
+.attempt-list li { padding: 0.65rem 0.8rem; border: 1px solid var(--border); border-radius: 0.45rem; }
+.attempt-list p { margin-top: 0.35rem; }
+.preserve-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.conflict-review { padding: 0.85rem; border: 1px solid var(--border); border-radius: 0.55rem; }
+.conflict-review .button { justify-self: start; }
 
 .form-layout { max-width: 48rem; }
 .form-panel, .result-form { display: grid; align-content: start; gap: 0.55rem; }

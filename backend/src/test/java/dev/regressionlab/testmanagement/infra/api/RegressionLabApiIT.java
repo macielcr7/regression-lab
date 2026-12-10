@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import dev.regressionlab.testmanagement.application.ApplicationException;
+import dev.regressionlab.testmanagement.application.port.IdempotencyStore;
 import dev.regressionlab.testmanagement.application.usecase.testcase.ArchiveTestCaseUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testrun.CloseTestRunUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testrun.OpenTestRunCommand;
@@ -20,6 +21,7 @@ import dev.regressionlab.testmanagement.application.usecase.testrun.RecordTestRe
 import dev.regressionlab.testmanagement.application.usecase.testrun.RecordTestResultUseCase;
 import dev.regressionlab.testmanagement.domain.DomainException;
 import dev.regressionlab.testmanagement.domain.entity.testrun.ExecutionStatus;
+import dev.regressionlab.testmanagement.domain.entity.testrun.TestRun;
 import dev.regressionlab.testmanagement.domain.entity.testrun.TestRunStatus;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +44,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -75,10 +78,12 @@ class RegressionLabApiIT {
     @Autowired private OpenTestRunUseCase openRun;
     @Autowired private RecordTestResultUseCase recordResult;
     @Autowired private CloseTestRunUseCase closeRun;
+    private OpenApiAssertions contract;
 
     @BeforeEach
-    void clearTables() {
-        jdbc.execute("truncate test_run_items, test_runs, test_cases");
+    void clearTables() throws Exception {
+        jdbc.execute("truncate test_run_attempts, test_run_items, test_runs, test_cases, idempotency_records");
+        contract = new OpenApiAssertions();
     }
 
     @Test
@@ -113,7 +118,7 @@ class RegressionLabApiIT {
     void rejectsInvalidOrUnavailableSelectionsAtomically() throws Exception {
         UUID available = createCase("Available");
         UUID archived = createCase("Archived");
-        mvc.perform(post(CASES + "/" + archived + "/archive")).andExpect(status().isOk());
+        archive(archived, caseTag(archived)).andExpect(status().isOk());
         assertValidation(open(" ", List.of(available)));
         assertValidation(open("a".repeat(65), List.of(available)));
         assertValidation(open("v1", List.of()));
@@ -132,14 +137,18 @@ class RegressionLabApiIT {
     @Test
     void editsAndArchivesTheCatalogWhilePreservingPastSnapshots() throws Exception {
         UUID caseId = createCase("Original");
+        String originalTag = caseTag(caseId);
         UUID oldRun = id(body(open("v1", List.of(caseId)).andExpect(status().isCreated())));
-        mvc.perform(put(CASES + "/" + caseId).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(caseContent("Edited"))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(caseId.toString()));
+        String updatedTag = update(caseId, "Edited", originalTag)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(caseId.toString()))
+                .andReturn().getResponse().getHeader("ETag");
+        assertThat(updatedTag).isNotEqualTo(originalTag).isEqualTo(caseTag(caseId));
         UUID newRun = id(body(open("v2", List.of(caseId)).andExpect(status().isCreated())));
-        JsonNode archived = body(mvc.perform(post(CASES + "/" + caseId + "/archive")).andExpect(status().isOk())
+        archive(caseId, originalTag).andExpect(status().isPreconditionFailed());
+        JsonNode archived = body(archive(caseId, updatedTag).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ARCHIVED")));
-        mvc.perform(post(CASES + "/" + caseId + "/archive")).andExpect(status().isOk())
+        String archivedTag = caseTag(caseId);
+        archive(caseId, archivedTag).andExpect(status().isOk()).andExpect(header().string("ETag", archivedTag))
                 .andExpect(jsonPath("$.updatedAt").value(archived.path("updatedAt").asString()));
         mvc.perform(get(CASES)).andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
         mvc.perform(get(CASES).param("status", "ARCHIVED")).andExpect(status().isOk())
@@ -148,23 +157,17 @@ class RegressionLabApiIT {
                 .andExpect(jsonPath("$.title").value("Edited"));
         mvc.perform(get(RUNS + "/" + oldRun)).andExpect(status().isOk()).andExpect(jsonPath("$.items[0].title").value("Original"));
         mvc.perform(get(RUNS + "/" + newRun)).andExpect(status().isOk()).andExpect(jsonPath("$.items[0].title").value("Edited"));
-        mvc.perform(put(CASES + "/" + caseId).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(caseContent("Retry"))))
+        update(caseId, "Retry", archivedTag)
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("TEST_CASE_ARCHIVED"));
     }
 
     @Test
     void validatesTextTypesFieldsAndPagination() throws Exception {
-        assertValidation(mvc.perform(post(CASES).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"title\":123,\"steps\":[\"Step\"],\"expectedResult\":\"Okay\"}")));
-        assertValidation(mvc.perform(post(CASES).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"title\":\"Case\",\"steps\":[false],\"expectedResult\":\"Okay\"}")));
-        assertValidation(mvc.perform(post(CASES).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"title\":\"\",\"steps\":[\"Step\"],\"expectedResult\":\"Okay\"}")));
-        assertValidation(mvc.perform(post(CASES).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"title\":\"Case\",\"steps\":[],\"expectedResult\":\"Okay\"}")));
-        assertValidation(mvc.perform(post(CASES).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"title\":\"Case\",\"steps\":[\"Step\"],\"expectedResult\":\" \"}")));
+        assertValidation(createCaseJson("{\"title\":123,\"steps\":[\"Step\"],\"expectedResult\":\"Okay\"}", UUID.randomUUID()));
+        assertValidation(createCaseJson("{\"title\":\"Case\",\"steps\":[false],\"expectedResult\":\"Okay\"}", UUID.randomUUID()));
+        assertValidation(createCaseJson("{\"title\":\"\",\"steps\":[\"Step\"],\"expectedResult\":\"Okay\"}", UUID.randomUUID()));
+        assertValidation(createCaseJson("{\"title\":\"Case\",\"steps\":[],\"expectedResult\":\"Okay\"}", UUID.randomUUID()));
+        assertValidation(createCaseJson("{\"title\":\"Case\",\"steps\":[\"Step\"],\"expectedResult\":\" \"}", UUID.randomUUID()));
         mvc.perform(post(CASES).contentType(MediaType.TEXT_PLAIN).content("plain"))
                 .andExpect(status().isUnsupportedMediaType()).andExpect(jsonPath("$.code").value("UNSUPPORTED_MEDIA_TYPE"));
         assertValidation(mvc.perform(get(CASES).param("page", "100001")));
@@ -173,10 +176,9 @@ class RegressionLabApiIT {
         assertValidation(mvc.perform(get(CASES + "/bad-id")));
         mvc.perform(get(CASES + "/" + UNKNOWN)).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("TEST_CASE_NOT_FOUND"));
-        mvc.perform(put(CASES + "/" + UNKNOWN).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(caseContent("Missing"))))
+        update(UNKNOWN, "Missing", WriteHeaders.caseTag(UNKNOWN, 1))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("TEST_CASE_NOT_FOUND"));
-        mvc.perform(post(CASES + "/" + UNKNOWN + "/archive")).andExpect(status().isNotFound())
+        archive(UNKNOWN, WriteHeaders.caseTag(UNKNOWN, 1)).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("TEST_CASE_NOT_FOUND"));
     }
 
@@ -184,7 +186,13 @@ class RegressionLabApiIT {
     void recordsCorrectsClosesAndFindsHistory() throws Exception {
         JsonNode run = body(open("v1", List.of(createCase("Case"))).andExpect(status().isCreated()));
         UUID runId = id(run);
-        UUID itemId = id(run.path("items").get(0));
+        JsonNode pending = run.path("items").get(0);
+        UUID itemId = id(pending);
+        assertThat(pending.path("status").asString()).isEqualTo("PENDING");
+        assertThat(pending.path("attemptCount").asInt()).isZero();
+        assertThat(pending.path("resultEtag").asString()).isEqualTo(WriteHeaders.resultTag(itemId, 0));
+        history(runId, itemId).andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0))
+                .andExpect(jsonPath("$.items").isEmpty());
         mvc.perform(post(RUNS + "/" + runId + "/close")).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("TEST_RUN_PENDING_ITEMS"));
         for (String result : List.of("FAILED", "BLOCKED")) {
@@ -193,14 +201,22 @@ class RegressionLabApiIT {
         }
         assertValidation(record(runId, itemId, "PENDING", ""));
         assertValidation(record(runId, itemId, "PASSED", "x".repeat(1001)));
-        record(runId, itemId, "FAILED", "Low discount").andExpect(status().isOk())
+        record(runId, itemId, "FAILED", "Low discount", "https://example.com/defeitos/42",
+                itemTag(runId, itemId), UUID.randomUUID()).andExpect(status().isOk())
                 .andExpect(jsonPath("$.summary.failed").value(1));
-        JsonNode corrected = body(record(runId, itemId, "BLOCKED", " Waiting ")
+        var retryKey = UUID.randomUUID();
+        var retryTag = itemTag(runId, itemId);
+        JsonNode corrected = body(record(runId, itemId, "BLOCKED", " Waiting ", null, retryTag, retryKey)
                 .andExpect(status().isOk()).andExpect(jsonPath("$.summary.failed").value(0))
                 .andExpect(jsonPath("$.summary.blocked").value(1))
                 .andExpect(jsonPath("$.items[0].note").value("Waiting")));
-        record(runId, itemId, "BLOCKED", "Waiting").andExpect(status().isOk())
+        record(runId, itemId, "BLOCKED", "Waiting", null, retryTag, retryKey).andExpect(status().isOk())
+                .andExpect(header().string(WriteHeaders.IDEMPOTENCY_REPLAYED, "true"))
                 .andExpect(jsonPath("$.items[0].recordedAt").value(corrected.path("items").get(0).path("recordedAt").asString()));
+        record(runId, itemId, "PASSED", "").andExpect(status().isOk()).andExpect(jsonPath("$.summary.passed").value(1));
+        history(runId, itemId).andExpect(status().isOk()).andExpect(jsonPath("$.items[0].number").value(3))
+                .andExpect(jsonPath("$.items[2].defectUrl").value("https://example.com/defeitos/42"))
+                .andExpect(jsonPath("$.items[2].status").value("FAILED"));
 
         JsonNode closed = body(mvc.perform(post(RUNS + "/" + runId + "/close")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CLOSED")).andExpect(jsonPath("$.summary.pending").value(0)));
@@ -208,8 +224,12 @@ class RegressionLabApiIT {
                 .andExpect(jsonPath("$.closedAt").value(closed.path("closedAt").asString()));
         record(runId, itemId, "PASSED", "").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("TEST_RUN_CLOSED"));
+        record(runId, itemId, "BLOCKED", "Waiting", null, retryTag, retryKey).andExpect(status().isOk())
+                .andExpect(header().string(WriteHeaders.IDEMPOTENCY_REPLAYED, "true"))
+                .andExpect(jsonPath("$.status").value("CLOSED"));
+        history(runId, itemId).andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(3));
         mvc.perform(get(RUNS).param("status", "CLOSED")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[0].summary.blocked").value(1));
+                .andExpect(jsonPath("$.items[0].summary.passed").value(1));
         mvc.perform(get(RUNS).param("status", "OPEN")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(0));
     }
@@ -224,21 +244,19 @@ class RegressionLabApiIT {
                 .andExpect(jsonPath("$.code").value("TEST_RUN_ITEM_NOT_FOUND"));
         record(UNKNOWN, firstItem, "PASSED", "").andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("TEST_RUN_NOT_FOUND"));
+        history(id(second), firstItem).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("TEST_RUN_ITEM_NOT_FOUND"));
     }
 
     @Test
     void serializesResultAndCloseInEitherLockOrder() throws Exception {
         UUID firstCase = createCase("Case");
-        var first = openRun.execute(new OpenTestRunCommand("v1", List.of(firstCase)));
-        var passFirst = new RecordTestResultCommand(first.id(), first.items().getFirst().id(), ExecutionStatus.PASSED, null);
-        inLockOrder(() -> recordResult.execute(passFirst), () -> closeRun.execute(first.id()),
+        var first = openDirect("v1", firstCase);
+        inLockOrder(() -> recordDirect(first, ExecutionStatus.PASSED, null), () -> closeRun.execute(first.id()),
                 reply -> assertThat(reply.status()).isEqualTo(TestRunStatus.CLOSED));
 
-        var second = openRun.execute(new OpenTestRunCommand("v2", List.of(firstCase)));
-        var passSecond = new RecordTestResultCommand(second.id(), second.items().getFirst().id(), ExecutionStatus.PASSED, null);
-        recordResult.execute(passSecond);
-        var changeSecond = new RecordTestResultCommand(second.id(), second.items().getFirst().id(), ExecutionStatus.FAILED, "Late");
-        inLockOrderExpectingConflict(() -> closeRun.execute(second.id()), () -> recordResult.execute(changeSecond),
+        var second = recordDirect(openDirect("v2", firstCase), ExecutionStatus.PASSED, null);
+        inLockOrderExpectingConflict(() -> closeRun.execute(second.id()), () -> recordDirect(second, ExecutionStatus.FAILED, "Late"),
                 DomainException.Code.TEST_RUN_CLOSED);
         mvc.perform(get(RUNS + "/" + second.id())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].status").value("PASSED"));
@@ -247,7 +265,7 @@ class RegressionLabApiIT {
     @Test
     void openingAfterAnArchiveWaitsAndRejectsTheUnavailableCase() throws Exception {
         UUID caseId = createCase("Case");
-        withHeldTransaction(() -> archiveCase.execute(caseId), () -> openRun.execute(new OpenTestRunCommand("v1", List.of(caseId))),
+        withHeldTransaction(() -> archiveCase.execute(caseId, 1), () -> openDirect("v1", caseId),
                 future -> assertThatThrownBy(() -> future.get(10, TimeUnit.SECONDS))
                         .isInstanceOfSatisfying(ExecutionException.class, failure -> {
                             assertThat(failure.getCause()).isInstanceOfSatisfying(ApplicationException.class, error -> {
@@ -258,9 +276,190 @@ class RegressionLabApiIT {
         mvc.perform(get(RUNS)).andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
     }
 
+    @Test
+    void rejectsSecondWriteFromSameRevision() throws Exception {
+        UUID caseId = createCase("Original");
+        String revision = caseTag(caseId);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = pool.submit(() -> {
+                await(start);
+                return update(caseId, "First edit", revision).andReturn().getResponse();
+            });
+            var second = pool.submit(() -> {
+                await(start);
+                return update(caseId, "Second edit", revision).andReturn().getResponse();
+            });
+            start.countDown();
+            var responses = List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+            assertThat(responses).extracting(response -> response.getStatus()).containsExactlyInAnyOrder(200, 412);
+            var winner = responses.stream().filter(response -> response.getStatus() == 200).findFirst().orElseThrow();
+            checked(get(CASES + "/" + caseId))
+                    .andExpect(jsonPath("$.title").value(json.readTree(winner.getContentAsByteArray()).path("title").asString()))
+                    .andExpect(header().string("ETag", winner.getHeader("ETag")));
+            assertThat(winner.getHeader("ETag")).isNotEqualTo(revision);
+        }
+    }
+
+    @Test
+    void requiresSingleStrongTag() throws Exception {
+        UUID caseId = createCase("Case");
+        JsonNode run = body(open("v1", List.of(caseId)));
+        UUID runId = id(run);
+        UUID itemId = id(run.path("items").get(0));
+        for (String tag : new String[]{null, "*", "W/\"weak\"", "\"one\", \"two\""}) {
+            String code = tag == null ? "PRECONDITION_REQUIRED" : "INVALID_PRECONDITION";
+            int http = tag == null ? 428 : 400;
+            var edit = put(CASES + "/" + caseId).contentType(MediaType.APPLICATION_JSON)
+                    .content(json.writeValueAsString(caseContent("New")));
+            var archive = post(CASES + "/" + caseId + "/archive");
+            var record = put(resultPath(runId, itemId)).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"status\":\"PASSED\"}");
+            for (var request : List.of(edit, archive, record)) {
+                if (tag != null) request.header("If-Match", tag);
+                checked(request).andExpect(status().is(http)).andExpect(jsonPath("$.code").value(code));
+            }
+        }
+    }
+
+    @Test
+    void replaysConfirmedCreationsAndRejectsAChangedPayload() throws Exception {
+        UUID key = UUID.randomUUID();
+        var first = createCaseJson(json.writeValueAsString(caseContent("  Case  ")), key)
+                .andExpect(status().isCreated()).andExpect(header().string(WriteHeaders.IDEMPOTENCY_REPLAYED, "false"))
+                .andReturn().getResponse();
+        createCaseJson(json.writeValueAsString(caseContent("Case")), key).andExpect(status().isCreated())
+                .andExpect(header().string(WriteHeaders.IDEMPOTENCY_REPLAYED, "true"))
+                .andExpect(header().string("Location", first.getHeader("Location")));
+        createCaseJson(json.writeValueAsString(caseContent("Edited")), key).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+        checked(get(CASES)).andExpect(jsonPath("$.totalElements").value(1));
+        UUID caseId = id(json.readTree(first.getContentAsByteArray()));
+        UUID second = createCase("Second");
+        var created = open("v2", List.of(caseId, second), key)
+                .andExpect(status().isCreated()).andReturn().getResponse();
+        open(" v2 ", List.of(caseId, second), key).andExpect(status().isCreated())
+                .andExpect(header().string(WriteHeaders.IDEMPOTENCY_REPLAYED, "true"))
+                .andExpect(header().string("Location", created.getHeader("Location")));
+        open("v2", List.of(second, caseId), key).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+        checked(get(RUNS)).andExpect(jsonPath("$.totalElements").value(1));
+    }
+
+    @Test
+    void convergesConcurrentCreations() throws Exception {
+        UUID caseId = createCase("Case");
+        UUID key = UUID.randomUUID();
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            java.util.concurrent.Callable<org.springframework.mock.web.MockHttpServletResponse> create = () -> {
+                await(start);
+                return open("same", List.of(caseId), key).andExpect(status().isCreated()).andReturn().getResponse();
+            };
+            var first = executor.submit(create);
+            var second = executor.submit(create);
+            start.countDown();
+            var a = first.get(10, TimeUnit.SECONDS);
+            var b = second.get(10, TimeUnit.SECONDS);
+            assertThat(a.getHeader("Location")).isEqualTo(b.getHeader("Location"));
+            assertThat(List.of(a.getHeader(WriteHeaders.IDEMPOTENCY_REPLAYED), b.getHeader(WriteHeaders.IDEMPOTENCY_REPLAYED)))
+                    .containsExactlyInAnyOrder("false", "true");
+        }
+        checked(get(RUNS)).andExpect(jsonPath("$.totalElements").value(1));
+        assertThat(jdbc.queryForObject("select count(*) from idempotency_records where request_key = ? and resource_id is not null",
+                Long.class, key)).isEqualTo(1);
+    }
+
+    @Test
+    void releasesClaimWhenWriteRollsBackAndValidatesKey() throws Exception {
+        UUID key = UUID.randomUUID();
+        UUID caseId = createCase("Case");
+        open("v1", List.of(caseId, UNKNOWN), key).andExpect(status().isUnprocessableContent());
+        assertThat(jdbc.queryForObject("select count(*) from idempotency_records where request_key = ?", Long.class, key)).isZero();
+        open("v1", List.of(caseId), key).andExpect(status().isCreated())
+                .andExpect(header().string(WriteHeaders.IDEMPOTENCY_REPLAYED, "false"));
+        for (String malformed : new String[]{null, "invalid", "99999999-9999-1999-8999-999999999999"}) {
+            var request = post(RUNS).contentType(MediaType.APPLICATION_JSON)
+                    .content(json.writeValueAsString(Map.of("version", "v1", "caseIds", List.of(caseId))));
+            if (malformed != null) request.header(WriteHeaders.IDEMPOTENCY_KEY, malformed);
+            checked(request).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value(malformed == null ? "IDEMPOTENCY_KEY_REQUIRED" : "INVALID_IDEMPOTENCY_KEY"));
+        }
+    }
+
+    @Test
+    void returnsRetryableTimeoutOnClaim() throws Exception {
+        UUID caseId = createCase("Case");
+        UUID key = UUID.randomUUID();
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<?> first = executor.submit(() -> transactions.executeWithoutResult(transaction -> {
+                jdbc.update("insert into idempotency_records (method, path, request_key, fingerprint) values (?, ?, ?, ?)",
+                        "POST", RUNS, key, "a".repeat(64));
+                held.countDown();
+                await(release);
+                transaction.setRollbackOnly();
+            }));
+            try {
+                await(held);
+                open("v1", List.of(caseId), key).andExpect(status().isServiceUnavailable())
+                        .andExpect(header().string("Retry-After", "1"))
+                        .andExpect(jsonPath("$.code").value("WRITE_RETRYABLE"));
+            } finally {
+                release.countDown();
+            }
+            first.get(10, TimeUnit.SECONDS);
+        }
+        open("v1", List.of(caseId), key).andExpect(status().isCreated());
+    }
+
+    @Test
+    void returnsFieldErrorsForInvalidTextAndDefectUrl() throws Exception {
+        for (String payload : List.of(
+                "{\"title\":\"Case\\u0000x\",\"steps\":[\"Step\"],\"expectedResult\":\"Okay\"}",
+                "{\"title\":\"Case\\uD800\",\"steps\":[\"Step\"],\"expectedResult\":\"Okay\"}",
+                "{\"title\":\"\\u00a0\",\"steps\":[\"Step\"],\"expectedResult\":\"Okay\"}")) {
+            createCaseJson(payload, UUID.randomUUID()).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("title"));
+        }
+        checked(get(CASES)).andExpect(jsonPath("$.totalElements").value(0));
+        JsonNode run = body(open("v1", List.of(createCase("Case"))));
+        UUID runId = id(run);
+        UUID itemId = id(run.path("items").get(0));
+        record(runId, itemId, "PASSED", null, "ftp://example.com/defeito/1", itemTag(runId, itemId), UUID.randomUUID())
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("defectUrl"));
+        record(runId, itemId, "BLOCKED", "\u00a0").andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("RESULT_NOTE_REQUIRED"));
+        history(runId, itemId).andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
+    void checksRevisionPerItemAndPaginatesAttemptsNewestFirst() throws Exception {
+        JsonNode run = body(open("v1", List.of(createCase("First"), createCase("Second"))));
+        UUID runId = id(run);
+        UUID first = id(run.path("items").get(0));
+        UUID second = id(run.path("items").get(1));
+        String firstTag = itemTag(runId, first);
+        String secondTag = itemTag(runId, second);
+        record(runId, first, "PASSED", null, null, firstTag, UUID.randomUUID())
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[1].resultEtag").value(secondTag));
+        record(runId, first, "PASSED", null, null, firstTag, UUID.randomUUID()).andExpect(status().isPreconditionFailed());
+        record(runId, second, "PASSED", null, null, secondTag, UUID.randomUUID()).andExpect(status().isOk());
+
+        String secondAttemptTag = itemTag(runId, first);
+        UUID key = UUID.randomUUID();
+        record(runId, first, "PASSED", null, null, secondAttemptTag, key).andExpect(status().isOk());
+        record(runId, first, "PASSED", null, null, secondAttemptTag, key).andExpect(status().isOk())
+                .andExpect(header().string(WriteHeaders.IDEMPOTENCY_REPLAYED, "true"));
+        checked(get(resultPath(runId, first).replace("/result", "/attempts")).param("size", "1").param("page", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.items[0].number").value(1));
+    }
+
     private UUID createCase(String title) throws Exception {
-        var response = mvc.perform(post(CASES).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(caseContent(title))))
+        var response = createCaseJson(json.writeValueAsString(caseContent(title)), UUID.randomUUID())
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andReturn().getResponse();
         UUID id = id(json.readTree(response.getContentAsByteArray()));
@@ -273,13 +472,76 @@ class RegressionLabApiIT {
     }
 
     private ResultActions open(String version, List<?> ids) throws Exception {
-        return mvc.perform(post(RUNS).contentType(MediaType.APPLICATION_JSON)
+        return open(version, ids, UUID.randomUUID());
+    }
+
+    private ResultActions open(String version, List<?> ids, UUID key) throws Exception {
+        return checked(post(RUNS).contentType(MediaType.APPLICATION_JSON).header(WriteHeaders.IDEMPOTENCY_KEY, key)
                 .content(json.writeValueAsString(Map.of("version", version, "caseIds", ids))));
     }
 
     private ResultActions record(UUID runId, UUID itemId, String result, String note) throws Exception {
-        return mvc.perform(put(RUNS + "/" + runId + "/items/" + itemId + "/result").contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(Map.of("status", result, "note", note))));
+        return record(runId, itemId, result, note, null, itemTag(runId, itemId), UUID.randomUUID());
+    }
+
+    private ResultActions record(UUID runId, UUID itemId, String result, String note, String defectUrl,
+                                 String tag, UUID key) throws Exception {
+        var input = json.createObjectNode().put("status", result).put("note", note).put("defectUrl", defectUrl);
+        return checked(put(resultPath(runId, itemId)).contentType(MediaType.APPLICATION_JSON)
+                .header("If-Match", tag).header(WriteHeaders.IDEMPOTENCY_KEY, key)
+                .content(json.writeValueAsString(input)));
+    }
+
+    private static String resultPath(UUID runId, UUID itemId) {
+        return RUNS + "/" + runId + "/items/" + itemId + "/result";
+    }
+
+    private ResultActions checked(MockHttpServletRequestBuilder request) throws Exception {
+        return mvc.perform(request).andDo(contract);
+    }
+
+    private ResultActions createCaseJson(String payload, UUID key) throws Exception {
+        return checked(post(CASES).contentType(MediaType.APPLICATION_JSON)
+                .header(WriteHeaders.IDEMPOTENCY_KEY, key).content(payload));
+    }
+
+    private ResultActions update(UUID caseId, String title, String tag) throws Exception {
+        return checked(put(CASES + "/" + caseId).contentType(MediaType.APPLICATION_JSON)
+                .header("If-Match", tag).content(json.writeValueAsString(caseContent(title))));
+    }
+
+    private ResultActions archive(UUID caseId, String tag) throws Exception {
+        return checked(post(CASES + "/" + caseId + "/archive").header("If-Match", tag));
+    }
+
+    private String caseTag(UUID caseId) throws Exception {
+        return checked(get(CASES + "/" + caseId)).andExpect(status().isOk()).andReturn().getResponse().getHeader("ETag");
+    }
+
+    private String itemTag(UUID runId, UUID itemId) throws Exception {
+        for (JsonNode item : body(checked(get(RUNS + "/" + runId))).path("items")) {
+            if (id(item).equals(itemId)) {
+                return item.path("resultEtag").asString();
+            }
+        }
+        return WriteHeaders.resultTag(itemId, 0);
+    }
+
+    private ResultActions history(UUID runId, UUID itemId) throws Exception {
+        return checked(get(RUNS + "/" + runId + "/items/" + itemId + "/attempts"));
+    }
+
+    private TestRun openDirect(String version, UUID caseId) {
+        return openRun.execute(new OpenTestRunCommand(version, List.of(caseId)),
+                new IdempotencyStore.Key("POST", RUNS, UUID.randomUUID())).current();
+    }
+
+    private TestRun recordDirect(TestRun run, ExecutionStatus status, String note) {
+        var item = run.items().getFirst();
+        var command = new RecordTestResultCommand(run.id(), item.id(), status, note, null,
+                WriteHeaders.resultTag(item.id(), item.attemptCount()), item.attemptCount());
+        return recordResult.execute(command,
+                new IdempotencyStore.Key("PUT", resultPath(run.id(), item.id()), UUID.randomUUID())).current();
     }
 
     private static void assertValidation(ResultActions actions) throws Exception {

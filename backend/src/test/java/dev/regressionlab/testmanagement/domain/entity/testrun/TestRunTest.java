@@ -29,27 +29,33 @@ class TestRunTest {
     }
 
     @Test
-    void recordsCorrectsAndClosesWithAStableHistory() {
+    void recordsIndependentAttemptsAndCloses() {
         TestRun open = TestRun.open("v1.2.0", List.of(FIRST), NOW);
         var itemId = open.items().getFirst().id();
         assertThatExceptionOfType(DomainException.class)
                 .isThrownBy(() -> open.close(NOW))
                 .extracting(DomainException::code).isEqualTo(DomainException.Code.TEST_RUN_PENDING_ITEMS);
         assertThatExceptionOfType(DomainException.class)
-                .isThrownBy(() -> open.recordResult(itemId, ExecutionStatus.FAILED, "  ", NOW))
+                .isThrownBy(() -> open.recordResult(itemId, 0, ExecutionStatus.FAILED, null, null, NOW))
                 .extracting(DomainException::code).isEqualTo(DomainException.Code.RESULT_NOTE_REQUIRED);
 
-        TestRun failed = open.recordResult(itemId, ExecutionStatus.FAILED, "  Broken  ", NOW);
+        var failure = open.recordResult(itemId, 0, ExecutionStatus.FAILED, "Broken",
+                "https://example.com/defeitos/42", NOW);
+        TestRun failed = failure.run();
+        assertThat(failure.attempt().number()).isEqualTo(1);
+        assertThat(failure.attempt().defectUrl()).isEqualTo("https://example.com/defeitos/42");
         assertThat(failed.summary()).isEqualTo(new TestRunSummary(1, 0, 0, 1, 0));
-        assertThat(failed.recordResult(itemId, ExecutionStatus.FAILED, "Broken", NOW.plusSeconds(1))).isSameAs(failed);
+        assertThatExceptionOfType(DomainException.class)
+                .isThrownBy(() -> failed.recordResult(itemId, 0, ExecutionStatus.FAILED, "Broken", null, NOW))
+                .extracting(DomainException::code).isEqualTo(DomainException.Code.REVISION_CONFLICT);
 
-        TestRun blocked = failed.recordResult(itemId, ExecutionStatus.BLOCKED, "Waiting", NOW.plusSeconds(2));
+        TestRun blocked = failed.recordResult(itemId, 1, ExecutionStatus.BLOCKED, "Waiting", null, NOW.plusSeconds(2)).run();
         assertThat(blocked.summary()).isEqualTo(new TestRunSummary(1, 0, 0, 0, 1));
         TestRun closed = blocked.close(NOW.plusSeconds(3));
         assertThat(closed.status()).isEqualTo(TestRunStatus.CLOSED);
         assertThat(closed.close(NOW.plusSeconds(4))).isSameAs(closed);
         assertThatExceptionOfType(DomainException.class)
-                .isThrownBy(() -> closed.recordResult(itemId, ExecutionStatus.PASSED, null, NOW))
+                .isThrownBy(() -> closed.recordResult(itemId, 2, ExecutionStatus.PASSED, null, null, NOW))
                 .extracting(DomainException::code).isEqualTo(DomainException.Code.TEST_RUN_CLOSED);
     }
 

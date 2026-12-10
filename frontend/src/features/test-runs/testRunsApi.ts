@@ -21,8 +21,17 @@ export type TestRunItem = CaseContent & {
   status: ItemStatus
   note: string | null
   recordedAt: string | null
+  attemptCount: number
+  resultEtag: string
 }
 export type TestRun = RunOverview & { items: TestRunItem[] }
+export type ResultInput = { status: ResultStatus; note: string | null; defectUrl: string | null }
+export type TestRunAttempt = ResultInput & {
+  id: string
+  number: number
+  recordedAt: string
+  origin: 'MIGRATED' | 'RECORDED'
+}
 
 const path = '/test-runs'
 
@@ -30,11 +39,13 @@ export const testRunsApi = {
   list: (status: RunStatus | undefined, page: number, signal?: AbortSignal) =>
     api<Page<RunOverview>>(path + pageQuery(status, page), { signal }),
   get: (runId: string, signal?: AbortSignal) => api<TestRun>(path + '/' + runId, { signal }),
-  open: (version: string, caseIds: string[]) =>
-    api<TestRun>(path, { method: 'POST', body: JSON.stringify({ version, caseIds }) }),
-  record: (runId: string, itemId: string, status: ResultStatus, note: string | null) =>
+  open: (version: string, caseIds: string[], key: string) =>
+    api<TestRun>(path, { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ version, caseIds }) }),
+  record: (runId: string, itemId: string, content: ResultInput, etag: string, key: string) =>
     api<TestRun>(path + '/' + runId + '/items/' + itemId + '/result', {
-      method: 'PUT', body: JSON.stringify({ status, note }),
+      method: 'PUT', headers: { 'If-Match': etag, 'Idempotency-Key': key }, body: JSON.stringify(content),
     }),
+  attempts: (runId: string, itemId: string, page: number, signal?: AbortSignal) =>
+    api<Page<TestRunAttempt>>(path + '/' + runId + '/items/' + itemId + '/attempts' + pageQuery(undefined, page), { signal }),
   close: (runId: string) => api<TestRun>(path + '/' + runId + '/close', { method: 'POST' }),
 }

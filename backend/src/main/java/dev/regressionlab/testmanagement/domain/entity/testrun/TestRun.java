@@ -42,7 +42,11 @@ public record TestRun(
         return Text.required(version, "version", 64);
     }
 
-    public TestRun recordResult(UUID itemId, ExecutionStatus result, String note, Instant now) {
+    public record RecordedResult(TestRun run, TestRunAttempt attempt) {
+    }
+
+    public RecordedResult recordResult(UUID itemId, long expectedRevision, ExecutionStatus result, String note,
+                                       String defectUrl, Instant now) {
         int index = IntStream.range(0, items.size())
                 .filter(position -> items.get(position).id().equals(itemId))
                 .findFirst()
@@ -52,13 +56,13 @@ public record TestRun(
             throw new DomainException(DomainException.Code.TEST_RUN_CLOSED, "The test run is closed.");
         }
         TestRunItem item = items.get(index);
-        TestRunItem updated = item.record(result, note, now);
-        if (item == updated) {
-            return this;
+        if (item.attemptCount() != expectedRevision) {
+            throw DomainException.revisionConflict();
         }
+        TestRunAttempt attempt = TestRunAttempt.record(itemId, item.attemptCount() + 1, result, note, defectUrl, now);
         List<TestRunItem> updatedItems = new ArrayList<>(items);
-        updatedItems.set(index, updated);
-        return new TestRun(id, version, status, openedAt, closedAt, updatedItems);
+        updatedItems.set(index, item.withResult(attempt));
+        return new RecordedResult(new TestRun(id, version, status, openedAt, closedAt, updatedItems), attempt);
     }
 
     public TestRun close(Instant now) {

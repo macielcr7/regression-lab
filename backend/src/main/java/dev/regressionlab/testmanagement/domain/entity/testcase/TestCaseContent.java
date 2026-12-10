@@ -7,7 +7,11 @@ import java.util.List;
 
 public record TestCaseContent(String title, List<String> steps, String expectedResult) {
     public TestCaseContent {
-        title = Text.required(title, "title", 120);
+        steps = List.copyOf(steps);
+    }
+
+    public static TestCaseContent fromInput(String title, List<String> steps, String expectedResult) {
+        String normalizedTitle = Text.required(title, "title", 120);
         if (steps == null || steps.isEmpty() || steps.size() > 20) {
             throw DomainException.invalid("steps", "Provide between 1 and 20 steps.");
         }
@@ -15,7 +19,6 @@ public record TestCaseContent(String title, List<String> steps, String expectedR
         for (int index = 0; index < steps.size(); index++) {
             normalizedSteps.add(Text.required(steps.get(index), "steps[" + index + "]", 500));
         }
-        steps = List.copyOf(normalizedSteps);
-        expectedResult = Text.required(expectedResult, "expectedResult", 1000);
+        return new TestCaseContent(normalizedTitle, normalizedSteps, Text.required(expectedResult, "expectedResult", 1000));
     }
 }

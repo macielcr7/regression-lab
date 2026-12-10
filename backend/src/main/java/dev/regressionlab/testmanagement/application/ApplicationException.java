@@ -5,7 +5,7 @@ import java.util.UUID;
 
 public final class ApplicationException extends RuntimeException {
     public enum Code {
-        TEST_CASE_NOT_FOUND, TEST_RUN_NOT_FOUND, TEST_CASE_UNAVAILABLE
+        TEST_CASE_NOT_FOUND, TEST_RUN_NOT_FOUND, TEST_CASE_UNAVAILABLE, IDEMPOTENCY_KEY_REUSED, WRITE_RETRYABLE
     }
 
     private final Code code;
@@ -27,6 +27,14 @@ public final class ApplicationException extends RuntimeException {
 
     public static ApplicationException unavailableCases(List<UUID> ids) {
         return new ApplicationException(Code.TEST_CASE_UNAVAILABLE, "One or more selected test cases are unavailable.", ids);
+    }
+
+    public static ApplicationException idempotencyKeyReused() {
+        return new ApplicationException(Code.IDEMPOTENCY_KEY_REUSED, "The key was used with different request data.", List.of());
+    }
+
+    public static ApplicationException writeRetryable() {
+        return new ApplicationException(Code.WRITE_RETRYABLE, "Retry with the original key.", List.of());
     }
 
     public Code code() {

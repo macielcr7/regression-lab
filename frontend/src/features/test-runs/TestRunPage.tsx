@@ -5,10 +5,11 @@ import { getErrorMessage } from '../../shared/api'
 import { BackLink, ConfirmDialog, ErrorNotice, Loading, PageHeading } from '../../shared/components'
 import { formatDate } from '../../shared/format'
 import { useResource } from '../../shared/useResource'
+import { AttemptHistory } from './AttemptHistory'
 import { RecordTestResultForm } from './RecordTestResultForm'
 import { ResultBadge, RunBadge, RunProgress, RunTotals } from './RunIndicators'
 import { testRunsApi } from './testRunsApi'
-import type { ResultStatus } from './testRunsApi'
+import type { ResultInput } from './testRunsApi'
 
 export function TestRunPage() {
   const { runId = '' } = useParams()
@@ -29,10 +30,17 @@ export function TestRunPage() {
   const open = run.status === 'OPEN'
   const canClose = open && run.summary.pending === 0 && !saving && !editing && !closing
 
-  async function record(itemId: string, status: ResultStatus, note: string | null) {
-    replace(await testRunsApi.record(runId, itemId, status, note))
+  async function record(itemId: string, input: ResultInput, revision: string, key: string) {
+    replace(await testRunsApi.record(runId, itemId, input, revision, key))
     setEditing(undefined)
     setNotice(undefined)
+  }
+
+  async function consult(itemId: string) {
+    const latest = await testRunsApi.get(runId)
+    const item = latest.items.find((candidate) => candidate.id === itemId)
+    if (!item) throw new Error('O item já não faz parte da rodada.')
+    return { item, closed: latest.status === 'CLOSED' }
   }
 
   async function close() {
@@ -81,9 +89,9 @@ export function TestRunPage() {
                 <ResultBadge status={item.status} />
               </div>
               {open && editing !== item.id && <button type="button" className="button secondary"
-                aria-label={(item.status === 'PENDING' ? 'Registrar resultado de ' : 'Corrigir resultado de ') + item.title}
+                aria-label={(item.status === 'PENDING' ? 'Registrar resultado de ' : 'Registrar nova tentativa de ') + item.title}
                 disabled={saving || closing} onClick={() => setEditing(item.id)}>
-                <NotebookPen size={16} aria-hidden="true" />{item.status === 'PENDING' ? 'Registrar resultado' : 'Corrigir resultado'}
+                <NotebookPen size={16} aria-hidden="true" />{item.status === 'PENDING' ? 'Registrar resultado' : 'Registrar nova tentativa'}
               </button>}
             </div>
             <details open={item.position === 1 || undefined}>
@@ -93,8 +101,10 @@ export function TestRunPage() {
             </details>
             {item.note && <div className="result-note"><strong>Observação</strong><p>{item.note}</p></div>}
             {item.recordedAt && <p className="muted recorded-at">Resultado registrado em <time dateTime={item.recordedAt}>{formatDate(item.recordedAt)}</time></p>}
+            <AttemptHistory runId={runId} itemId={item.id} count={item.attemptCount} />
             {open && editing === item.id && (
-              <RecordTestResultForm key={item.id} item={item} onSave={(status, note) => record(item.id, status, note)}
+              <RecordTestResultForm key={item.id} item={item} onSave={(input, revision, key) => record(item.id, input, revision, key)}
+                onConsult={() => consult(item.id)}
                 onCancel={() => setEditing(undefined)} onBusy={setSaving} onClosed={(message) => {
                   setEditing(undefined)
                   setNotice(message)

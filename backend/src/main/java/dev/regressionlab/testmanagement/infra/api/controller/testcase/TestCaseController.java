@@ -1,15 +1,19 @@
 package dev.regressionlab.testmanagement.infra.api.controller.testcase;
 
+import dev.regressionlab.testmanagement.application.port.IdempotencyStore;
 import dev.regressionlab.testmanagement.application.usecase.testcase.ArchiveTestCaseUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testcase.CreateTestCaseUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testcase.GetTestCaseUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testcase.ListTestCasesUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testcase.UpdateTestCaseUseCase;
 import dev.regressionlab.testmanagement.domain.entity.testcase.TestCaseStatus;
+import dev.regressionlab.testmanagement.domain.entity.testcase.TestCase;
 import dev.regressionlab.testmanagement.infra.api.PageResponse;
 import dev.regressionlab.testmanagement.infra.api.RequestValues;
+import dev.regressionlab.testmanagement.infra.api.WriteHeaders;
 import jakarta.validation.Valid;
 import java.net.URI;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,6 +21,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -50,23 +55,36 @@ class TestCaseController {
     }
 
     @GetMapping("/{caseId}")
-    TestCaseResponse get(@PathVariable String caseId) {
-        return TestCaseResponse.from(get.execute(RequestValues.uuid(caseId, "caseId")));
+    ResponseEntity<TestCaseResponse> get(@PathVariable String caseId) {
+        return detail(get.execute(RequestValues.uuid(caseId, "caseId")));
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-    ResponseEntity<TestCaseResponse> create(@Valid @RequestBody SaveTestCaseRequest request) {
-        TestCaseResponse result = TestCaseResponse.from(create.execute(request.toContent()));
-        return ResponseEntity.created(URI.create(PATH + "/" + result.id())).body(result);
+    ResponseEntity<TestCaseResponse> create(@RequestHeader HttpHeaders headers, @Valid @RequestBody SaveTestCaseRequest request) {
+        var key = new IdempotencyStore.Key("POST", PATH, WriteHeaders.idempotencyKey(headers));
+        var write = create.execute(request.toContent(), key);
+        TestCase result = write.current();
+        return ResponseEntity.created(URI.create(PATH + "/" + result.id()))
+                .eTag(WriteHeaders.caseTag(result.id(), result.revision()))
+                .header(WriteHeaders.IDEMPOTENCY_REPLAYED, Boolean.toString(write.replayed()))
+                .body(TestCaseResponse.from(result));
     }
 
     @PutMapping(path = "/{caseId}", consumes = MediaType.APPLICATION_JSON_VALUE)
-    TestCaseResponse update(@PathVariable String caseId, @Valid @RequestBody SaveTestCaseRequest request) {
-        return TestCaseResponse.from(update.execute(RequestValues.uuid(caseId, "caseId"), request.toContent()));
+    ResponseEntity<TestCaseResponse> update(@PathVariable String caseId, @RequestHeader HttpHeaders headers,
+                                            @Valid @RequestBody SaveTestCaseRequest request) {
+        var id = RequestValues.uuid(caseId, "caseId");
+        return detail(update.execute(id, request.toContent(), WriteHeaders.caseRevision(headers, id)));
     }
 
     @PostMapping("/{caseId}/archive")
-    TestCaseResponse archive(@PathVariable String caseId) {
-        return TestCaseResponse.from(archive.execute(RequestValues.uuid(caseId, "caseId")));
+    ResponseEntity<TestCaseResponse> archive(@PathVariable String caseId, @RequestHeader HttpHeaders headers) {
+        var id = RequestValues.uuid(caseId, "caseId");
+        return detail(archive.execute(id, WriteHeaders.caseRevision(headers, id)));
+    }
+
+    private ResponseEntity<TestCaseResponse> detail(TestCase testCase) {
+        return ResponseEntity.ok().eTag(WriteHeaders.caseTag(testCase.id(), testCase.revision()))
+                .body(TestCaseResponse.from(testCase));
     }
 }

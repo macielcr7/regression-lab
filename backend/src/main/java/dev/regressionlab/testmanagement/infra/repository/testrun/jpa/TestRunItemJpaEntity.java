@@ -40,6 +40,8 @@ class TestRunItemJpaEntity {
     private String note;
     @Column(name = "recorded_at")
     private Instant recordedAt;
+    @Column(name = "attempt_count")
+    private int attemptCount;
 
     protected TestRunItemJpaEntity() {
     }
@@ -59,10 +61,11 @@ class TestRunItemJpaEntity {
         status = item.status();
         note = item.note();
         recordedAt = item.recordedAt();
+        attemptCount = item.attemptCount();
     }
 
     TestRunItem toDomain() {
         return new TestRunItem(id, caseId, position, new TestCaseContent(title, steps, expectedResult),
-                status, note, recordedAt);
+                status, note, recordedAt, attemptCount);
     }
 }

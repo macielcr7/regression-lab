@@ -1,18 +1,31 @@
-import { api, pageQuery } from '../../shared/api'
+import { api, apiResponse, pageQuery } from '../../shared/api'
 import type { Page } from '../../shared/api'
 
 export type CaseStatus = 'ACTIVE' | 'ARCHIVED'
 export type CaseContent = { title: string; steps: string[]; expectedResult: string }
 export type TestCase = CaseContent & { id: string; status: CaseStatus; createdAt: string; updatedAt: string }
+export type TestCaseDetail = TestCase & { etag: string }
 
 const path = '/test-cases'
+
+async function caseDetail(route: string, options: RequestInit): Promise<TestCaseDetail> {
+  const { data, headers } = await apiResponse<TestCase>(route, options)
+  const etag = headers.get('ETag')
+  if (!etag) throw new Error('O servidor não informou a revisão do caso.')
+  return { ...data, etag }
+}
 
 export const testCasesApi = {
   list: (status: CaseStatus, page: number, signal?: AbortSignal) =>
     api<Page<TestCase>>(path + pageQuery(status, page), { signal }),
-  get: (id: string, signal?: AbortSignal) => api<TestCase>(path + '/' + id, { signal }),
-  create: (content: CaseContent) => api<TestCase>(path, { method: 'POST', body: JSON.stringify(content) }),
-  update: (id: string, content: CaseContent) =>
-    api<TestCase>(path + '/' + id, { method: 'PUT', body: JSON.stringify(content) }),
-  archive: (id: string) => api<TestCase>(path + '/' + id + '/archive', { method: 'POST' }),
+  get: (id: string, signal?: AbortSignal) => caseDetail(path + '/' + id, { signal }),
+  create: (content: CaseContent, key: string) => caseDetail(path, {
+    method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(content),
+  }),
+  update: (id: string, content: CaseContent, etag: string) => caseDetail(path + '/' + id, {
+    method: 'PUT', headers: { 'If-Match': etag }, body: JSON.stringify(content),
+  }),
+  archive: (id: string, etag: string) => caseDetail(path + '/' + id + '/archive', {
+    method: 'POST', headers: { 'If-Match': etag },
+  }),
 }

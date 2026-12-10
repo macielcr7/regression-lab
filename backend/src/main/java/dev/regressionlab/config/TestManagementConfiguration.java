@@ -1,8 +1,11 @@
 package dev.regressionlab.config;
 
+import dev.regressionlab.testmanagement.application.IdempotentWrite;
+import dev.regressionlab.testmanagement.application.port.IdempotencyStore;
 import dev.regressionlab.testmanagement.application.port.TransactionRunner;
 import dev.regressionlab.testmanagement.application.query.TestCaseQueries;
 import dev.regressionlab.testmanagement.application.query.TestRunQueries;
+import dev.regressionlab.testmanagement.application.query.TestRunAttemptQueries;
 import dev.regressionlab.testmanagement.application.usecase.testcase.ArchiveTestCaseUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testcase.CreateTestCaseUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testcase.GetTestCaseUseCase;
@@ -10,11 +13,13 @@ import dev.regressionlab.testmanagement.application.usecase.testcase.ListTestCas
 import dev.regressionlab.testmanagement.application.usecase.testcase.UpdateTestCaseUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testrun.CloseTestRunUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testrun.GetTestRunUseCase;
+import dev.regressionlab.testmanagement.application.usecase.testrun.ListTestRunAttemptsUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testrun.ListTestRunsUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testrun.OpenTestRunUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testrun.RecordTestResultUseCase;
 import dev.regressionlab.testmanagement.domain.repository.testcase.TestCaseRepository;
 import dev.regressionlab.testmanagement.domain.repository.testrun.TestRunRepository;
+import dev.regressionlab.testmanagement.domain.repository.testrun.TestRunAttemptRepository;
 import dev.regressionlab.testmanagement.infra.transaction.SpringTransactionRunner;
 import java.time.Clock;
 import java.time.Duration;
@@ -36,8 +41,14 @@ class TestManagementConfiguration {
     }
 
     @Bean
-    CreateTestCaseUseCase createTestCase(TestCaseRepository repository, TransactionRunner transactions, Clock clock) {
-        return new CreateTestCaseUseCase(repository, transactions, clock);
+    IdempotentWrite idempotentWrite(TransactionRunner transactions, IdempotencyStore store) {
+        return new IdempotentWrite(transactions, store);
+    }
+
+    @Bean
+    CreateTestCaseUseCase createTestCase(TestCaseRepository repository, TestCaseQueries queries,
+                                        IdempotentWrite writes, Clock clock) {
+        return new CreateTestCaseUseCase(repository, queries, writes, clock);
     }
 
     @Bean
@@ -62,8 +73,8 @@ class TestManagementConfiguration {
 
     @Bean
     OpenTestRunUseCase openTestRun(TestCaseRepository cases, TestRunRepository runs,
-                                   TransactionRunner transactions, Clock clock) {
-        return new OpenTestRunUseCase(cases, runs, transactions, clock);
+                                   TestRunQueries queries, IdempotentWrite writes, Clock clock) {
+        return new OpenTestRunUseCase(cases, runs, queries, writes, clock);
     }
 
     @Bean
@@ -77,8 +88,14 @@ class TestManagementConfiguration {
     }
 
     @Bean
-    RecordTestResultUseCase recordTestResult(TestRunRepository repository, TransactionRunner transactions, Clock clock) {
-        return new RecordTestResultUseCase(repository, transactions, clock);
+    RecordTestResultUseCase recordTestResult(TestRunRepository repository, TestRunAttemptRepository attempts,
+                                             TestRunQueries queries, IdempotentWrite writes, Clock clock) {
+        return new RecordTestResultUseCase(repository, attempts, queries, writes, clock);
+    }
+
+    @Bean
+    ListTestRunAttemptsUseCase listTestRunAttempts(TestRunQueries runs, TestRunAttemptQueries attempts) {
+        return new ListTestRunAttemptsUseCase(runs, attempts);
     }
 
     @Bean
