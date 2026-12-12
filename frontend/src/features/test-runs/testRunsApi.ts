@@ -30,7 +30,8 @@ export type TestRunAttempt = ResultInput & {
   id: string
   number: number
   recordedAt: string
-  origin: 'MIGRATED' | 'RECORDED'
+  origin: 'MIGRATED' | 'RECORDED' | 'IMPORTED'
+  importId?: string
 }
 
 const path = '/test-runs'

@@ -33,28 +33,32 @@ public final class Text {
     }
 
     public static String defectUrl(String value) {
+        return httpUrl(value, "defectUrl");
+    }
+
+    public static String httpUrl(String value, String field) {
         if (value == null) {
             return null;
         }
         if (value.codePointCount(0, value.length()) > 500 || WHITESPACE.matcher(value).find()
                 || value.codePoints().anyMatch(Text::invalidCodePoint)) {
-            throw invalidDefectUrl();
+            throw invalidUrl(field);
         }
         URI uri;
         try {
             uri = URI.create(value);
         } catch (IllegalArgumentException error) {
-            throw invalidDefectUrl();
+            throw invalidUrl(field);
         }
         if (uri.getHost() == null || uri.getRawUserInfo() != null || uri.getPort() > 65535
                 || !("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))) {
-            throw invalidDefectUrl();
+            throw invalidUrl(field);
         }
         return value;
     }
 
-    private static DomainException invalidDefectUrl() {
-        return DomainException.invalid("defectUrl", "Use an absolute HTTP or HTTPS URL of up to 500 characters.");
+    private static DomainException invalidUrl(String field) {
+        return DomainException.invalid(field, "Use an absolute HTTP or HTTPS URL of up to 500 characters.");
     }
 
     private static boolean invalidCodePoint(int point) {

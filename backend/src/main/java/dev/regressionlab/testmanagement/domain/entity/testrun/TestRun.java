@@ -47,6 +47,19 @@ public record TestRun(
 
     public RecordedResult recordResult(UUID itemId, long expectedRevision, ExecutionStatus result, String note,
                                        String defectUrl, Instant now) {
+        return record(itemId, expectedRevision, result, note, defectUrl, null, now);
+    }
+
+    public RecordedResult recordImportedResult(UUID itemId, long expectedRevision, ExecutionStatus result,
+                                               String note, UUID importId, Instant now) {
+        if (importId == null) {
+            throw DomainException.invalid("importId", "An import ID is required.");
+        }
+        return record(itemId, expectedRevision, result, note, null, importId, now);
+    }
+
+    private RecordedResult record(UUID itemId, long expectedRevision, ExecutionStatus result, String note,
+                                  String defectUrl, UUID importId, Instant now) {
         int index = IntStream.range(0, items.size())
                 .filter(position -> items.get(position).id().equals(itemId))
                 .findFirst()
@@ -59,7 +72,9 @@ public record TestRun(
         if (item.attemptCount() != expectedRevision) {
             throw DomainException.revisionConflict();
         }
-        TestRunAttempt attempt = TestRunAttempt.record(itemId, item.attemptCount() + 1, result, note, defectUrl, now);
+        TestRunAttempt attempt = importId == null
+                ? TestRunAttempt.record(itemId, item.attemptCount() + 1, result, note, defectUrl, now)
+                : TestRunAttempt.imported(itemId, item.attemptCount() + 1, result, note, importId, now);
         List<TestRunItem> updatedItems = new ArrayList<>(items);
         updatedItems.set(index, item.withResult(attempt));
         return new RecordedResult(new TestRun(id, version, status, openedAt, closedAt, updatedItems), attempt);

@@ -1,8 +1,14 @@
 import { expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 
-test('recupera a abertura confirmada após perder a primeira resposta', async ({ page }) => {
+test('recupera a abertura confirmada após perder a primeira resposta', async ({ page, request }) => {
   const version = 'v-reenvio-' + randomUUID()
+  const title = 'Caso para reenvio ' + randomUUID()
+  const created = await request.post('/api/v1/test-cases', {
+    headers: { 'Idempotency-Key': randomUUID() },
+    data: { title, steps: ['Executar o teste.'], expectedResult: 'Resultado esperado.' },
+  })
+  expect(created.status()).toBe(201)
   const writes: { key: string; location: string; replayed?: string }[] = []
   await page.route('**/api/v1/test-runs', async (route) => {
     if (route.request().method() !== 'POST') return route.continue()
@@ -21,7 +27,7 @@ test('recupera a abertura confirmada após perder a primeira resposta', async ({
 
   await page.goto('/runs/new')
   await page.getByLabel('Versão').fill(version)
-  const selectedCase = page.getByRole('checkbox', { name: /Aplicar cupom válido/ })
+  const selectedCase = page.getByRole('checkbox', { name: new RegExp(title) })
   await selectedCase.check()
   await page.getByRole('button', { name: 'Abrir rodada' }).click()
   await expect(page.getByRole('alert')).toContainText('Você pode reenviar os mesmos dados.')

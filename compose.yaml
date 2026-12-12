@@ -1,5 +1,25 @@
 name: regression-lab
 
+x-backend: &backend
+  build: ./backend
+  image: ${COMPOSE_PROJECT_NAME:-regression-lab}-backend
+
+x-backend-environment: &backend-environment
+  REGRESSION_LAB_BIND_ADDRESS: 0.0.0.0
+  REGRESSION_LAB_DATABASE_URL: jdbc:postgresql://db:5432/regressionlab
+  REGRESSION_LAB_DATABASE_USER: regressionlab
+  REGRESSION_LAB_DATABASE_PASSWORD: ${REGRESSION_LAB_DATABASE_PASSWORD:-regressionlab}
+  REGRESSION_LAB_RABBITMQ_HOST: rabbitmq
+  REGRESSION_LAB_RABBITMQ_USER: regressionlab
+  REGRESSION_LAB_RABBITMQ_PASSWORD: ${REGRESSION_LAB_RABBITMQ_PASSWORD:-regressionlab}
+
+x-backend-health: &backend-health
+  test: [CMD, wget, -qO, /dev/null, "http://127.0.0.1:8080/actuator/health/readiness"]
+  interval: 5s
+  timeout: 3s
+  retries: 20
+  start_period: 10s
+
 services:
   db:
     image: postgres:18.7-alpine
@@ -15,23 +35,45 @@ services:
       timeout: 3s
       retries: 20
 
+  rabbitmq:
+    image: rabbitmq:4.3.8-management-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: regressionlab
+      RABBITMQ_DEFAULT_PASS: ${REGRESSION_LAB_RABBITMQ_PASSWORD:-regressionlab}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, check_port_connectivity]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
   api:
-    build: ./backend
+    <<: *backend
     depends_on:
       db:
         condition: service_healthy
     environment:
-      REGRESSION_LAB_BIND_ADDRESS: 0.0.0.0
-      REGRESSION_LAB_DATABASE_URL: jdbc:postgresql://db:5432/regressionlab
-      REGRESSION_LAB_DATABASE_USER: regressionlab
-      REGRESSION_LAB_DATABASE_PASSWORD: ${REGRESSION_LAB_DATABASE_PASSWORD:-regressionlab}
+      <<: *backend-environment
+      SPRING_PROFILES_ACTIVE: api
       REGRESSION_LAB_DEMO_ENABLED: ${REGRESSION_LAB_DEMO_ENABLED:-true}
-    healthcheck:
-      test: [CMD, wget, -qO, /dev/null, "http://127.0.0.1:8080/actuator/health"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-      start_period: 10s
+      REGRESSION_LAB_OUTBOX_POLL_DELAY: ${REGRESSION_LAB_OUTBOX_POLL_DELAY:-1s}
+    healthcheck: *backend-health
+
+  worker:
+    <<: *backend
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_started
+    environment:
+      <<: *backend-environment
+      SPRING_PROFILES_ACTIVE: worker
+      REGRESSION_LAB_IMPORT_RECOVERY_DELAY: ${REGRESSION_LAB_IMPORT_RECOVERY_DELAY:-5s}
+    healthcheck: *backend-health
 
   web:
     build: ./frontend
@@ -48,3 +90,4 @@ services:
 
 volumes:
   postgres-data:
+  rabbitmq-data:

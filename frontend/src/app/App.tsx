@@ -1,5 +1,7 @@
 import { ClipboardList, FlaskConical, ListChecks } from 'lucide-react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { ImportDetailPage } from '../features/imports/ImportDetailPage'
+import { ImportFormPage } from '../features/imports/ImportFormPage'
 import { CaseFormPage } from '../features/test-cases/CaseFormPage'
 import { CaseListPage } from '../features/test-cases/CaseListPage'
 import { NewRunPage } from '../features/test-runs/NewRunPage'
@@ -30,6 +32,8 @@ export function App() {
           <Route path="/runs" element={<RunListPage />} />
           <Route path="/runs/new" element={<NewRunPage />} />
           <Route path="/runs/:runId" element={<TestRunPage />} />
+          <Route path="/runs/:runId/imports/new" element={<ImportFormPage />} />
+          <Route path="/runs/:runId/imports/:importId" element={<ImportDetailPage />} />
           <Route path="/test-cases" element={<CaseListPage />} />
           <Route path="/test-cases/new" element={<CaseFormPage />} />
           <Route path="/test-cases/:caseId/edit" element={<CaseFormPage />} />

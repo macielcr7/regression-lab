@@ -8,6 +8,7 @@ import dev.regressionlab.testmanagement.domain.entity.testcase.TestCase;
 import dev.regressionlab.testmanagement.domain.entity.testcase.TestCaseContent;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class TestRunTest {
@@ -57,6 +58,29 @@ class TestRunTest {
         assertThatExceptionOfType(DomainException.class)
                 .isThrownBy(() -> closed.recordResult(itemId, 2, ExecutionStatus.PASSED, null, null, NOW))
                 .extracting(DomainException::code).isEqualTo(DomainException.Code.TEST_RUN_CLOSED);
+    }
+
+    @Test
+    void recordsImportedAttemptsWithTheSameRevisionAndNoteRules() {
+        TestRun open = TestRun.open("v1.2.0", List.of(FIRST), NOW);
+        var item = open.items().getFirst();
+        UUID importId = UUID.randomUUID();
+
+        assertThatExceptionOfType(DomainException.class)
+                .isThrownBy(() -> open.recordImportedResult(item.id(), 0, ExecutionStatus.FAILED, null,
+                        importId, NOW))
+                .extracting(DomainException::code).isEqualTo(DomainException.Code.RESULT_NOTE_REQUIRED);
+
+        var imported = open.recordImportedResult(item.id(), 0, ExecutionStatus.FAILED, "Imported failure",
+                importId, NOW);
+        assertThat(imported.attempt().origin()).isEqualTo(TestRunAttempt.Origin.IMPORTED);
+        assertThat(imported.attempt().importId()).isEqualTo(importId);
+        assertThat(imported.attempt().number()).isOne();
+        assertThat(imported.run().items().getFirst().attemptCount()).isOne();
+        assertThatExceptionOfType(DomainException.class)
+                .isThrownBy(() -> imported.run().recordImportedResult(item.id(), 0, ExecutionStatus.PASSED,
+                        null, importId, NOW.plusSeconds(1)))
+                .extracting(DomainException::code).isEqualTo(DomainException.Code.REVISION_CONFLICT);
     }
 
     private static TestCase testCase(String title) {

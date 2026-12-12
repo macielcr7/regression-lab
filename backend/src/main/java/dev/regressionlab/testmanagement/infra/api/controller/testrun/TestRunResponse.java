@@ -5,10 +5,12 @@ import dev.regressionlab.testmanagement.domain.entity.testrun.TestRun;
 import dev.regressionlab.testmanagement.domain.entity.testrun.TestRunItem;
 import dev.regressionlab.testmanagement.domain.entity.testrun.TestRunStatus;
 import dev.regressionlab.testmanagement.domain.entity.testrun.TestRunSummary;
+import dev.regressionlab.testmanagement.domain.entity.testcase.AutomationReference;
 import dev.regressionlab.testmanagement.infra.api.WriteHeaders;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 public record TestRunResponse(
         UUID id, String version, TestRunStatus status, Instant openedAt, Instant closedAt,
@@ -21,13 +23,14 @@ public record TestRunResponse(
 
     public record Item(
             UUID id, UUID caseId, int position, String title, List<String> steps, String expectedResult,
-            ExecutionStatus status, String note, Instant recordedAt, int attemptCount, String resultEtag
+            ExecutionStatus status, String note, Instant recordedAt, int attemptCount, String resultEtag,
+            @JsonInclude(JsonInclude.Include.NON_NULL) AutomationReference automationRef
     ) {
         static Item from(TestRunItem item) {
             var snapshot = item.snapshot();
             return new Item(item.id(), item.caseId(), item.position(), snapshot.title(), snapshot.steps(),
                     snapshot.expectedResult(), item.status(), item.note(), item.recordedAt(), item.attemptCount(),
-                    WriteHeaders.resultTag(item.id(), item.attemptCount()));
+                    WriteHeaders.resultTag(item.id(), item.attemptCount()), item.automationRef());
         }
     }
 }

@@ -2,6 +2,7 @@ package dev.regressionlab.testmanagement.infra.repository.testcase.jpa;
 
 import dev.regressionlab.testmanagement.domain.entity.testcase.TestCase;
 import dev.regressionlab.testmanagement.domain.entity.testcase.TestCaseContent;
+import dev.regressionlab.testmanagement.domain.entity.testcase.AutomationReference;
 import dev.regressionlab.testmanagement.domain.entity.testcase.TestCaseStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -26,6 +27,10 @@ class TestCaseJpaEntity {
     private List<String> steps;
     @Column(name = "expected_result")
     private String expectedResult;
+    @Column(name = "automation_class_name")
+    private String automationClassName;
+    @Column(name = "automation_test_name")
+    private String automationTestName;
     @Enumerated(EnumType.STRING)
     private TestCaseStatus status;
     @Column(name = "created_at")
@@ -47,12 +52,18 @@ class TestCaseJpaEntity {
         title = testCase.content().title();
         steps = testCase.content().steps();
         expectedResult = testCase.content().expectedResult();
+        AutomationReference automationRef = testCase.content().automationRef();
+        automationClassName = automationRef == null ? null : automationRef.className();
+        automationTestName = automationRef == null ? null : automationRef.testName();
         status = testCase.status();
         updatedAt = testCase.updatedAt();
         revision = testCase.revision();
     }
 
     TestCase toDomain() {
-        return new TestCase(id, new TestCaseContent(title, steps, expectedResult), status, createdAt, updatedAt, revision);
+        AutomationReference automationRef = automationClassName == null ? null
+                : new AutomationReference(automationClassName, automationTestName);
+        return new TestCase(id, new TestCaseContent(title, steps, expectedResult, automationRef),
+                status, createdAt, updatedAt, revision);
     }
 }
