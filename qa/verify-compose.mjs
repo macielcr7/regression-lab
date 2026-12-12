@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -17,6 +17,8 @@ const sourceFiles = ['compose', '-p', project, '-f', composeFile, '-f', proxyFil
 const idempotencyKey = randomUUID()
 const casesPath = '/api/v1/test-cases'
 const runsPath = '/api/v1/test-runs'
+const reportFile = new URL('../specs/v0.3/examples/junit-checkout.xml', import.meta.url)
+const outboxRecovery = readFileSync(new URL('../ops/recover-import-outbox.sql', import.meta.url), 'utf8')
 
 function docker(args, options = {}) {
   return execFileSync('docker', args, { encoding: 'utf8', stdio: 'pipe', timeout: 150_000, ...options }).trim()
@@ -38,15 +40,156 @@ function apiIp(container) {
 }
 
 async function api(url, path, { method = 'GET', data, headers = {}, status = 200 } = {}) {
+  const form = data instanceof FormData
   const response = await fetch(new URL(path, url), {
     method,
-    headers: { ...(data && { 'Content-Type': 'application/json' }), ...headers },
-    body: data && JSON.stringify(data),
+    headers: { ...(data && !form && { 'Content-Type': 'application/json' }), ...headers },
+    body: data && (form ? data : JSON.stringify(data)),
     signal: AbortSignal.timeout(10_000),
   })
   const body = await response.text()
   assert.equal(response.status, status, method + ' ' + path + '\n' + body)
   return { headers: response.headers, data: JSON.parse(body) }
+}
+
+async function until(check, description, timeout = 60_000) {
+  const end = performance.now() + timeout
+  while (performance.now() < end) {
+    const observed = await check()
+    if (observed) return observed
+    await delay(350)
+  }
+  assert.fail(description)
+}
+
+async function importResult(url, location) {
+  return until(async () => {
+    const { data: job } = await api(url, location)
+    assert.ok(job.status !== 'FAILED' && job.status !== 'REJECTED', JSON.stringify(job))
+    return job.status === 'COMPLETED' && job
+  }, 'A importação não terminou depois da retomada.')
+}
+
+function importRequest(key) {
+  const data = new FormData()
+  data.set('file', new Blob([readFileSync(reportFile)], { type: 'text/xml' }), 'junit-checkout.xml')
+  data.set('buildUrl', 'https://example.com/builds/qa')
+  return { method: 'POST', data, headers: { 'Idempotency-Key': key }, status: 202 }
+}
+
+async function verifyBrokerRecovery() {
+  const caseIds = []
+  for (const testName of ['appliesValidCoupon', 'rejectsExpiredCoupon']) {
+    const { data } = await api(base, casesPath, {
+      method: 'POST', headers: { 'Idempotency-Key': randomUUID() }, status: 201,
+      data: {
+        title: 'Caso de importação ' + testName, steps: ['Executar checkout.'], expectedResult: 'Validar o cupom.',
+        automationRef: { className: 'CheckoutTest', testName },
+      },
+    })
+    caseIds.push(data.id)
+  }
+  const { data: run } = await api(base, runsPath, {
+    method: 'POST', headers: { 'Idempotency-Key': randomUUID() }, status: 201,
+    data: { version: 'v-broker-' + randomUUID(), caseIds },
+  })
+  const runPath = runsPath + '/' + run.id
+  const imports = runPath + '/imports'
+  const key = randomUUID()
+  const originalApi = containerId('api')
+  let location
+  source('stop', 'rabbitmq')
+  try {
+    const first = await api(base, imports, importRequest(key))
+    const replay = await api(base, imports, importRequest(key))
+    location = first.headers.get('Location')
+    assert.equal(first.data.status, 'QUEUED')
+    assert.equal(first.data.processingAttempts, 0)
+    assert.equal(replay.data.id, first.data.id)
+    assert.equal(replay.headers.get('Location'), location)
+    assert.equal(replay.headers.get('Idempotency-Replayed'), 'true')
+    assert.equal((await api(base, imports)).data.totalElements, 1)
+    await api(base, runPath + '/items/' + run.items[0].id + '/result', {
+      method: 'PUT', data: { status: 'PASSED', note: 'Gravado durante a espera.' },
+      headers: { 'If-Match': run.items[0].resultEtag, 'Idempotency-Key': randomUUID() },
+    })
+  } finally {
+    source('start', 'rabbitmq')
+  }
+  const job = await importResult(base, location)
+  assert.equal(containerId('api'), originalApi)
+  assert.equal(job.processingAttempts, 1)
+  assert.deepEqual(job.totals,
+    { total: 4, applied: 1, skipped: 1, invalidIdentity: 0, ambiguous: 0, unmatched: 1, conflicts: 1 })
+  const second = (await api(base, runPath + '/items/' + run.items[1].id + '/attempts')).data
+  assert.equal(second.totalElements, 1)
+  assert.equal(second.items[0].importId, job.id)
+  assert.equal(second.items[0].origin, 'IMPORTED')
+  console.log('Broker retomado com um upload idempotente, uma tentativa aplicada e um conflito preservado.')
+  return { imports, runPath }
+}
+
+async function holdPublishedImport(imports) {
+  const key = randomUUID()
+  const pending = await api(base, imports, importRequest(key))
+  const location = pending.headers.get('Location')
+  assert.match(pending.data.id, /^[0-9a-f-]{36}$/)
+  await until(() => source('exec', '-T', 'db', 'psql', '-U', 'regressionlab', '-d', 'regressionlab',
+    '-At', '-c', "SELECT published_at IS NOT NULL FROM outbox_events WHERE type = 'PROCESS' AND import_id = '"
+      + pending.data.id + "'") === 't', 'A outbox não entregou o evento de restauração.', 45_000)
+  assert.equal((await api(base, location)).data.status, 'QUEUED')
+  return { key, location }
+}
+
+function recoveryCount() {
+  const result = source('exec', '-T', 'worker', 'wget', '-qO-',
+    'http://127.0.0.1:8080/actuator/metrics/regressionlab.imports.delivery.recovery')
+  return JSON.parse(result).measurements.find(sample => sample.statistic === 'COUNT').value
+}
+
+async function verifyDatabaseRecovery(runPath, imports) {
+  const runId = runPath.split('/').at(-1)
+  assert.match(runId, /^[0-9a-f-]{36}$/)
+  const recoveryBefore = recoveryCount()
+  source('pause', 'worker')
+  let paused = true
+  let databaseStopped = false
+  let lockHolder
+  let pending
+  try {
+    pending = await holdPublishedImport(imports)
+    const lockTag = 'regression-lab-qa-lock'
+    lockHolder = spawn('docker', [...sourceFiles, 'exec', '-T', '-e', 'PGAPPNAME=' + lockTag, 'db', 'psql',
+      '-v', 'ON_ERROR_STOP=1', '-U', 'regressionlab', '-d', 'regressionlab',
+      '-c', "BEGIN; SELECT id FROM test_runs WHERE id = '" + runId + "' FOR UPDATE; SELECT pg_sleep(90);"],
+    { stdio: 'ignore', windowsHide: true })
+    const lockError = new Promise((_, reject) => lockHolder.once('error', reject))
+    await Promise.race([lockError, until(() => source('exec', '-T', 'db', 'psql', '-U', 'regressionlab',
+      '-d', 'regressionlab', '-At', '-c',
+      "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = '" + lockTag
+        + "' AND wait_event = 'PgSleep')") === 't', 'Não foi possível isolar a transação da rodada.', 15_000)])
+    source('unpause', 'worker')
+    paused = false
+    await until(async () => (await api(base, pending.location)).data.status === 'PROCESSING',
+      'O worker não iniciou a tentativa antes da falha do banco.', 20_000)
+    source('stop', '-t', '1', 'db')
+    databaseStopped = true
+    await until(() => recoveryCount() > recoveryBefore, 'O worker não registrou a recuperação da entrega.', 60_000)
+  } finally {
+    if (lockHolder && lockHolder.exitCode === null) lockHolder.kill()
+    if (databaseStopped) source('start', 'db')
+    if (paused) source('unpause', 'worker')
+  }
+  await until(async () => {
+    const response = await fetch(new URL(casesPath + '?size=1', base), { signal: AbortSignal.timeout(5_000) })
+      .catch(() => undefined)
+    await response?.body?.cancel()
+    return response?.ok
+  }, 'A API não voltou depois da recuperação do PostgreSQL.')
+  const job = await importResult(base, pending.location)
+  assert.equal(job.processingAttempts, 1)
+  assert.equal(job.totals.applied, 2)
+  console.log('Queda do PostgreSQL durante a aplicação recuperada na mesma tentativa lógica.')
 }
 
 async function verifyProxy(runPath, snapshot) {
@@ -91,7 +234,7 @@ async function verifyProxy(runPath, snapshot) {
   console.log('Proxy recuperado em %ss após a saúde da API (%s → %s).', elapsed.toFixed(2), initialIp, nextIp)
 }
 
-async function verifyRestore(runPath, attemptsPath, originalRun, originalAttempts, opening, location, testCaseId) {
+async function verifyRestore(runPath, attemptsPath, originalRun, originalAttempts, opening, location, testCaseId, imports) {
   const suffix = randomUUID().slice(0, 8)
   const restoreProject = project + '-restore-' + suffix
   const directory = mkdtempSync(join(tmpdir(), 'regression-lab-qa-'))
@@ -102,10 +245,19 @@ async function verifyRestore(runPath, attemptsPath, originalRun, originalAttempt
   const restoreEnv = { ...process.env, REGRESSION_LAB_WEB_PORT: '0', REGRESSION_LAB_DEMO_ENABLED: 'false' }
   const restore = (...args) => docker([...restoreFiles, ...args], { env: restoreEnv })
   let restoreStarted = false
+  source('stop', 'worker')
   try {
+    const pending = await holdPublishedImport(imports)
+    const originalBroker = containerId('rabbitmq')
+    source('up', '-d', '--no-deps', '--no-build', '--force-recreate', '--wait', '--wait-timeout', '60', 'rabbitmq')
+    assert.notEqual(containerId('rabbitmq'), originalBroker)
+    const queues = source('exec', '-T', 'rabbitmq', 'rabbitmqctl', '-q', 'list_queues', 'name', 'messages_ready')
+    assert.match(queues, /^test-run-imports\.process\s+[1-9]\d*$/m)
+    console.log('A fila manteve o evento pendente após recriar o RabbitMQ com o mesmo volume.')
     const apiImage = docker(['inspect', '--format', '{{.Config.Image}}', containerId('api')])
     const webImage = docker(['inspect', '--format', '{{.Config.Image}}', containerId('web')])
     writeFileSync(overlay, 'services:\n  api:\n    image: ' + JSON.stringify(apiImage)
+      + '\n  worker:\n    image: ' + JSON.stringify(apiImage)
       + '\n  web:\n    image: ' + JSON.stringify(webImage) + '\n')
 
     source('exec', '-T', 'db', 'pg_dump', '-U', 'regressionlab', '-d', 'regressionlab', '-Fc', '-f', sourceDump)
@@ -116,6 +268,8 @@ async function verifyRestore(runPath, attemptsPath, originalRun, originalAttempt
     docker([...restoreFiles, 'cp', './' + dump, 'db:/tmp/' + dump], { cwd: directory, env: restoreEnv })
     restore('exec', '-T', 'db', 'pg_restore', '--exit-on-error', '--single-transaction', '--no-owner',
       '-U', 'regressionlab', '-d', 'regressionlab', '/tmp/' + dump)
+    docker([...restoreFiles, 'exec', '-T', 'db', 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'regressionlab',
+      '-d', 'regressionlab'], { env: restoreEnv, input: outboxRecovery })
     restore('up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '90')
 
     const restoredAddress = restore('port', 'web', '80')
@@ -128,11 +282,19 @@ async function verifyRestore(runPath, attemptsPath, originalRun, originalAttempt
     assert.equal(replay.headers.get('Idempotency-Replayed'), 'true')
     assert.equal(replay.headers.get('Location'), location)
     assert.deepEqual(replay.data, originalRun)
-    console.log('Backup restaurado em volume separado com histórico, datas e replay preservados.')
+    const restoredImport = await importResult(restoredBase, pending.location)
+    assert.equal(restoredImport.totals.applied, 2)
+    assert.equal(restoredImport.processingAttempts, 1)
+    const importReplay = await api(restoredBase, imports, importRequest(pending.key))
+    assert.equal(importReplay.headers.get('Location'), pending.location)
+    assert.equal(importReplay.headers.get('Idempotency-Replayed'), 'true')
+    assert.deepEqual(importReplay.data, restoredImport)
+    console.log('Backup restaurado em outro volume com histórico, replay e importação retomada.')
   } catch (error) {
     if (restoreStarted) console.error(restore('logs', '--no-color', '--tail', '10'))
     throw error
   } finally {
+    source('start', 'worker')
     if (restoreStarted) restore('down', '--volumes')
     source('exec', '-T', 'db', 'rm', '-f', sourceDump)
     rmSync(join(directory, dump), { force: true })
@@ -176,4 +338,7 @@ assert.equal(history.totalElements, 2)
 assert.deepEqual(history.items.map(({ status }) => status), ['PASSED', 'FAILED'])
 
 await verifyProxy(runPath, snapshot)
-await verifyRestore(runPath, attemptsPath, snapshot, history, opening, opened.headers.get('Location'), testCase.id)
+const importRun = await verifyBrokerRecovery()
+await verifyDatabaseRecovery(importRun.runPath, importRun.imports)
+await verifyRestore(runPath, attemptsPath, snapshot, history, opening, opened.headers.get('Location'), testCase.id,
+  importRun.imports)

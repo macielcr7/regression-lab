@@ -17,16 +17,24 @@ public final class RequestFingerprint {
 
     public static String of(Iterable<String> fields) {
         var digest = sha256();
-        var length = ByteBuffer.allocate(Integer.BYTES);
         for (String field : fields) {
-            byte[] encoded = field == null ? null : field.getBytes(StandardCharsets.UTF_8);
-            length.putInt(0, encoded == null ? -1 : encoded.length);
-            digest.update(length.array());
-            if (encoded != null) {
-                digest.update(encoded);
-            }
+            addField(digest, field == null ? null : field.getBytes(StandardCharsets.UTF_8));
         }
         return HexFormat.of().formatHex(digest.digest());
+    }
+
+    public static String ofUpload(byte[] file, String buildUrl) {
+        var digest = sha256();
+        addField(digest, file);
+        addField(digest, buildUrl == null ? null : buildUrl.getBytes(StandardCharsets.UTF_8));
+        return HexFormat.of().formatHex(digest.digest());
+    }
+
+    private static void addField(MessageDigest digest, byte[] data) {
+        digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(data == null ? -1 : data.length).array());
+        if (data != null) {
+            digest.update(data);
+        }
     }
 
     private static MessageDigest sha256() {

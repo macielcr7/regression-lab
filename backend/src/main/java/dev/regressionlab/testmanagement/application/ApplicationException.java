@@ -5,7 +5,8 @@ import java.util.UUID;
 
 public final class ApplicationException extends RuntimeException {
     public enum Code {
-        TEST_CASE_NOT_FOUND, TEST_RUN_NOT_FOUND, TEST_CASE_UNAVAILABLE, IDEMPOTENCY_KEY_REUSED, WRITE_RETRYABLE
+        TEST_CASE_NOT_FOUND, TEST_RUN_NOT_FOUND, TEST_RUN_IMPORT_NOT_FOUND, TEST_CASE_UNAVAILABLE,
+        IDEMPOTENCY_KEY_REUSED, WRITE_RETRYABLE
     }
 
     private final Code code;
@@ -23,6 +24,10 @@ public final class ApplicationException extends RuntimeException {
 
     public static ApplicationException runNotFound() {
         return new ApplicationException(Code.TEST_RUN_NOT_FOUND, "The test run was not found.", List.of());
+    }
+
+    public static ApplicationException importNotFound() {
+        return new ApplicationException(Code.TEST_RUN_IMPORT_NOT_FOUND, "The test run import was not found.", List.of());
     }
 
     public static ApplicationException unavailableCases(List<UUID> ids) {

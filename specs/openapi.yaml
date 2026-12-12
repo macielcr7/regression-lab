@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: Regression Lab API
-  version: 0.2.0
-  description: Contrato da edição local do Regression Lab v0.2. Os caminhos e os campos de leitura da v0.1.0 continuam disponíveis.
-    Algumas gravações passam a exigir If-Match e Idempotency-Key.
+  version: 0.3.0
+  description: Contrato da edição local do Regression Lab v0.3. A proposta acrescenta
+    importação assíncrona de relatórios JUnit, consulta de conciliação e referência de automação.
 servers:
   - url: http://localhost:3000
     description: Instalação local pelo Docker Compose.
@@ -13,6 +13,8 @@ tags:
     description: Criação, edição, consulta e arquivamento de casos.
   - name: Rodadas
     description: Abertura, execução e histórico de rodadas de teste.
+  - name: Importações
+    description: Envio de relatórios JUnit e acompanhamento de resultados.
 paths:
   /api/v1/test-cases:
     get:
@@ -382,6 +384,156 @@ paths:
           $ref: '#/components/responses/TestRunOrItemNotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /api/v1/test-runs/{runId}/imports:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags:
+        - Importações
+      operationId: listTestRunImports
+      summary: Listar importações da rodada
+      description: Ordenar por data de submissão e ID decrescentes.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de importações.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestRunImportPage'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/TestRunNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags:
+        - Importações
+      operationId: submitTestRunImport
+      summary: Aceitar um relatório JUnit para processamento
+      description: |
+        O aceite é confirmado no PostgreSQL com o evento da outbox. O processamento ocorre em outro momento.
+        Repetir a chave, os bytes do arquivo e o link de build recupera o mesmo ID e Location, com o estado atual.
+        Uma nova importação requer que a rodada esteja aberta.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  description: Um arquivo JUnit XML em binário com até 5 MiB. O corpo multipart tem até 6 MiB.
+                buildUrl:
+                  $ref: '#/components/schemas/BuildUrl'
+            encoding:
+              file:
+                contentType: application/xml, text/xml, application/octet-stream
+              buildUrl:
+                contentType: text/plain
+      responses:
+        '202':
+          description: Importação aceita ou recuperada por replay.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            Idempotency-Replayed:
+              $ref: '#/components/headers/Idempotency-Replayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestRunImport'
+              examples:
+                aguardando:
+                  $ref: '#/components/examples/QueuedImport'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/TestRunNotFound'
+        '409':
+          $ref: '#/components/responses/TestRunImportConflict'
+        '413':
+          $ref: '#/components/responses/ImportPayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/WriteRetryable'
+  /api/v1/test-runs/{runId}/imports/{importId}:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+      - $ref: '#/components/parameters/ImportId'
+    get:
+      tags:
+        - Importações
+      operationId: getTestRunImport
+      summary: Consultar o estado e o resumo da importação
+      responses:
+        '200':
+          description: Estado atual do processamento.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestRunImport'
+              examples:
+                aguardando:
+                  $ref: '#/components/examples/QueuedImport'
+                reagendada:
+                  $ref: '#/components/examples/RetryScheduledImport'
+                concluida:
+                  $ref: '#/components/examples/CompletedImport'
+                rejeitada:
+                  $ref: '#/components/examples/RejectedImport'
+                falhou:
+                  $ref: '#/components/examples/FailedImport'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/TestRunOrImportNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/test-runs/{runId}/imports/{importId}/entries:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+      - $ref: '#/components/parameters/ImportId'
+    get:
+      tags:
+        - Importações
+      operationId: listTestRunImportEntries
+      summary: Consultar as entradas conciliadas da importação
+      description: Ordenar por posição no XML. A página é vazia até a conciliação ser confirmada.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - name: disposition
+          in: query
+          description: Classificação usada para filtrar as entradas da importação.
+          schema:
+            $ref: '#/components/schemas/ImportEntryDisposition'
+      responses:
+        '200':
+          description: Página de entradas do relatório de conciliação.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestRunImportEntryPage'
+              examples:
+                aplicados:
+                  $ref: '#/components/examples/AppliedImportEntries'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/TestRunOrImportNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   parameters:
     Page:
@@ -416,6 +568,12 @@ components:
         $ref: '#/components/schemas/Id'
     ItemId:
       name: itemId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    ImportId:
+      name: importId
       in: path
       required: true
       schema:
@@ -470,6 +628,29 @@ components:
         type: integer
         const: 1
   responses:
+    TestRunImportConflict:
+      description: Rodada encerrada ou chave de idempotência confirmada com outros dados.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    TestRunOrImportNotFound:
+      description: Rodada inexistente, importação inexistente ou importação de outra rodada.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ImportPayloadTooLarge:
+      description: Arquivo acima de 5 MiB ou corpo multipart acima de 6 MiB.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            title: Content Too Large
+            status: 413
+            detail: The upload exceeds the allowed size.
+            code: IMPORT_PAYLOAD_TOO_LARGE
     TestCaseDetail:
       description: Caso de teste.
       content:
@@ -666,6 +847,11 @@ components:
         expectedResult:
           $ref: '#/components/schemas/ExpectedResult'
           pattern: ^[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]*$
+        automationRef:
+          description: Na edição, omitir preserva a referência e enviar nulo remove o vínculo do catálogo.
+          anyOf:
+            - $ref: '#/components/schemas/AutomationReference'
+            - type: 'null'
       description: Contar o comprimento recebido em pontos de código. Validar os caracteres e aparar espaços nas
         extremidades.
     TestCaseResponse:
@@ -756,6 +942,9 @@ components:
         resultEtag:
           $ref: '#/components/schemas/StrongTag'
           description: Valor para enviar em If-Match ao registrar um resultado neste item.
+        automationRef:
+          $ref: '#/components/schemas/AutomationReference'
+          description: Referência copiada do catálogo na abertura da rodada. Presente quando vinculada.
     ResultCount:
       type: integer
       minimum: 0
@@ -892,6 +1081,7 @@ components:
             - TEST_CASE_UNAVAILABLE
             - TEST_RUN_NOT_FOUND
             - TEST_RUN_ITEM_NOT_FOUND
+            - TEST_RUN_IMPORT_NOT_FOUND
             - TEST_RUN_PENDING_ITEMS
             - TEST_RUN_CLOSED
             - RESULT_NOTE_REQUIRED
@@ -904,6 +1094,7 @@ components:
             - INVALID_IDEMPOTENCY_KEY
             - IDEMPOTENCY_KEY_REUSED
             - WRITE_RETRYABLE
+            - IMPORT_PAYLOAD_TOO_LARGE
         fieldErrors:
           type: array
           description: Campos a corrigir em uma falha de validação.
@@ -946,6 +1137,9 @@ components:
           $ref: '#/components/schemas/TestCaseSteps'
         expectedResult:
           $ref: '#/components/schemas/ExpectedResult'
+        automationRef:
+          $ref: '#/components/schemas/AutomationReference'
+          description: Referência atual do catálogo, presente quando vinculada.
       description: Conteúdo persistido do caso. As novas restrições de entrada se aplicam às gravações da v0.2.
     DefectUrl:
       type:
@@ -984,7 +1178,11 @@ components:
           enum:
             - MIGRATED
             - RECORDED
-          description: Resultado registrado na v0.1.0 e migrado ou execução gravada na v0.2.
+            - IMPORTED
+          description: Origem da tentativa, migrada, registrada manualmente ou importada de um relatório.
+        importId:
+          $ref: '#/components/schemas/Id'
+          description: ID da importação, presente nas tentativas com origem IMPORTED.
     TestRunAttemptPage:
       allOf:
         - $ref: '#/components/schemas/PageMetadata'
@@ -997,7 +1195,330 @@ components:
               maxItems: 50
               items:
                 $ref: '#/components/schemas/TestRunAttempt'
+    AutomationReference:
+      type: object
+      required:
+        - className
+        - testName
+      properties:
+        className:
+          $ref: '#/components/schemas/AutomationReferencePart'
+          description: Valor correspondente ao atributo classname do teste no XML.
+        testName:
+          $ref: '#/components/schemas/AutomationReferencePart'
+          description: Valor correspondente ao atributo name do teste no XML.
+      example:
+        className: CheckoutTest
+        testName: appliesValidCoupon
+    AutomationReferencePart:
+      type: string
+      minLength: 1
+      maxLength: 256
+      pattern: ^[^\x00-\x1F\x7F-\x9F]*$
+      description: Usar texto com conteúdo após aparar espaços nas extremidades. A comparação diferencia maiúsculas.
+    BuildUrl:
+      type: string
+      format: uri
+      maxLength: 500
+      pattern: ^[hH][tT][tT][pP][sS]?://[^\s]+$
+      description: URL de build opcional para consulta, com host HTTP ou HTTPS, sem espaços nem credenciais.
+    ImportStatus:
+      type: string
+      enum:
+        - QUEUED
+        - PROCESSING
+        - RETRY_SCHEDULED
+        - COMPLETED
+        - REJECTED
+        - FAILED
+    ImportEntryDisposition:
+      type: string
+      enum:
+        - APPLIED
+        - SKIPPED
+        - INVALID_IDENTITY
+        - AMBIGUOUS
+        - UNMATCHED
+        - CONFLICT
+    ImportEntryCount:
+      type: integer
+      minimum: 0
+      maximum: 2000
+    ImportTotals:
+      type: object
+      required:
+        - total
+        - applied
+        - skipped
+        - invalidIdentity
+        - ambiguous
+        - unmatched
+        - conflicts
+      properties:
+        total:
+          $ref: '#/components/schemas/ImportEntryCount'
+        applied:
+          $ref: '#/components/schemas/ImportEntryCount'
+        skipped:
+          $ref: '#/components/schemas/ImportEntryCount'
+        invalidIdentity:
+          $ref: '#/components/schemas/ImportEntryCount'
+        ambiguous:
+          $ref: '#/components/schemas/ImportEntryCount'
+        unmatched:
+          $ref: '#/components/schemas/ImportEntryCount'
+        conflicts:
+          $ref: '#/components/schemas/ImportEntryCount'
+    ImportError:
+      type: object
+      required:
+        - code
+        - detail
+      properties:
+        code:
+          type: string
+          enum:
+            - JUNIT_XML_INVALID
+            - JUNIT_REPORT_UNSUPPORTED
+            - JUNIT_REPORT_LIMIT
+            - TEST_RUN_CLOSED
+            - IMPORT_PROCESSING_FAILED
+        detail:
+          type: string
+          minLength: 1
+          maxLength: 300
+    TestRunImport:
+      type: object
+      required:
+        - id
+        - runId
+        - fileName
+        - buildUrl
+        - status
+        - processingAttempts
+        - submittedAt
+        - updatedAt
+        - nextRetryAt
+        - finishedAt
+        - totals
+        - error
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        runId:
+          $ref: '#/components/schemas/Id'
+        fileName:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Nome de exibição do arquivo registrado no primeiro aceite.
+        buildUrl:
+          anyOf:
+            - $ref: '#/components/schemas/BuildUrl'
+            - type: 'null'
+        status:
+          $ref: '#/components/schemas/ImportStatus'
+        processingAttempts:
+          type: integer
+          minimum: 0
+          maximum: 4
+          description: Contador de tentativas lógicas de processamento iniciadas.
+        submittedAt:
+          $ref: '#/components/schemas/Timestamp'
+        updatedAt:
+          $ref: '#/components/schemas/Timestamp'
+        nextRetryAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+          description: Horário de liberação da próxima tentativa no estado RETRY_SCHEDULED.
+        finishedAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+          description: Horário de conclusão, rejeição ou falha terminal.
+        totals:
+          description: Totais do relatório de conciliação, preenchidos no estado COMPLETED.
+          anyOf:
+            - $ref: '#/components/schemas/ImportTotals'
+            - type: 'null'
+        error:
+          description: Motivo terminal nos estados REJECTED ou FAILED.
+          anyOf:
+            - $ref: '#/components/schemas/ImportError'
+            - type: 'null'
+    TestRunImportPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMetadata'
+        - type: object
+          required:
+            - items
+          properties:
+            items:
+              type: array
+              maxItems: 50
+              items:
+                $ref: '#/components/schemas/TestRunImport'
+    TestRunImportEntry:
+      type: object
+      required:
+        - position
+        - className
+        - testName
+        - sourceStatus
+        - disposition
+        - itemId
+        - attemptId
+      properties:
+        position:
+          type: integer
+          minimum: 1
+          maximum: 2000
+        className:
+          anyOf:
+            - $ref: '#/components/schemas/AutomationReferencePart'
+            - type: 'null'
+        testName:
+          anyOf:
+            - $ref: '#/components/schemas/AutomationReferencePart'
+            - type: 'null'
+        sourceStatus:
+          type: string
+          enum:
+            - PASSED
+            - FAILED
+            - SKIPPED
+        disposition:
+          $ref: '#/components/schemas/ImportEntryDisposition'
+        itemId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+          description: Item correspondente nas entradas aplicadas ou em conflito.
+        attemptId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+          description: Tentativa criada em uma entrada aplicada.
+    TestRunImportEntryPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMetadata'
+        - type: object
+          required:
+            - items
+          properties:
+            items:
+              type: array
+              maxItems: 50
+              items:
+                $ref: '#/components/schemas/TestRunImportEntry'
   examples:
+    QueuedImport:
+      summary: Aceita e aguardando processamento
+      value:
+        id: 77777777-7777-4777-8777-777777777777
+        runId: 33333333-3333-4333-8333-333333333333
+        fileName: junit-checkout.xml
+        buildUrl: https://example.com/builds/checkout-42
+        status: QUEUED
+        processingAttempts: 0
+        submittedAt: '2026-01-12T14:00:00Z'
+        updatedAt: '2026-01-12T14:00:00Z'
+        nextRetryAt: null
+        finishedAt: null
+        totals: null
+        error: null
+    RetryScheduledImport:
+      summary: Nova tentativa de processamento agendada
+      value:
+        id: 77777777-7777-4777-8777-777777777777
+        runId: 33333333-3333-4333-8333-333333333333
+        fileName: junit-checkout.xml
+        buildUrl: https://example.com/builds/checkout-42
+        status: RETRY_SCHEDULED
+        processingAttempts: 1
+        submittedAt: '2026-01-12T14:00:00Z'
+        updatedAt: '2026-01-12T14:00:03Z'
+        nextRetryAt: '2026-01-12T14:00:13Z'
+        finishedAt: null
+        totals: null
+        error: null
+    CompletedImport:
+      summary: Duas aplicações e duas entradas para consulta
+      value:
+        id: 77777777-7777-4777-8777-777777777777
+        runId: 33333333-3333-4333-8333-333333333333
+        fileName: junit-checkout.xml
+        buildUrl: https://example.com/builds/checkout-42
+        status: COMPLETED
+        processingAttempts: 2
+        submittedAt: '2026-01-12T14:00:00Z'
+        updatedAt: '2026-01-12T14:00:14Z'
+        nextRetryAt: null
+        finishedAt: '2026-01-12T14:00:14Z'
+        totals:
+          total: 4
+          applied: 2
+          skipped: 1
+          invalidIdentity: 0
+          ambiguous: 0
+          unmatched: 1
+          conflicts: 0
+        error: null
+    RejectedImport:
+      summary: O documento foi rejeitado pelo leitor
+      value:
+        id: 88888888-8888-4888-8888-888888888888
+        runId: 33333333-3333-4333-8333-333333333333
+        fileName: invalid.xml
+        buildUrl: null
+        status: REJECTED
+        processingAttempts: 1
+        submittedAt: '2026-01-12T14:02:00Z'
+        updatedAt: '2026-01-12T14:02:02Z'
+        nextRetryAt: null
+        finishedAt: '2026-01-12T14:02:02Z'
+        totals: null
+        error:
+          code: JUNIT_XML_INVALID
+          detail: The uploaded file could not be read as valid JUnit XML.
+    FailedImport:
+      summary: As tentativas de processamento se esgotaram
+      value:
+        id: 99999999-9999-4999-8999-999999999999
+        runId: 33333333-3333-4333-8333-333333333333
+        fileName: junit-checkout.xml
+        buildUrl: null
+        status: FAILED
+        processingAttempts: 4
+        submittedAt: '2026-01-12T14:10:00Z'
+        updatedAt: '2026-01-12T14:12:48Z'
+        nextRetryAt: null
+        finishedAt: '2026-01-12T14:12:48Z'
+        totals: null
+        error:
+          code: IMPORT_PROCESSING_FAILED
+          detail: The processing attempts were exhausted.
+    AppliedImportEntries:
+      summary: Entradas de uma página filtrada pela classificação APPLIED
+      value:
+        page: 0
+        size: 20
+        totalElements: 2
+        totalPages: 1
+        items:
+          - position: 1
+            className: CheckoutTest
+            testName: appliesValidCoupon
+            sourceStatus: PASSED
+            disposition: APPLIED
+            itemId: 44444444-4444-4444-8444-444444444444
+            attemptId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+          - position: 2
+            className: CheckoutTest
+            testName: rejectsExpiredCoupon
+            sourceStatus: FAILED
+            disposition: APPLIED
+            itemId: 55555555-5555-4555-8555-555555555555
+            attemptId: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
     OpenedTestRun:
       summary: Uma rodada recém-aberta com os dois casos de demonstração.
       value:

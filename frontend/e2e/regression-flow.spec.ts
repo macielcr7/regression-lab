@@ -1,10 +1,18 @@
 import { expect, test } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
 
 test('preserva a falha e o defeito depois de reexecutar e encerrar uma rodada', async ({ page, request }, testInfo) => {
   const suffix = testInfo.project.name + '-' + Date.now()
   const title = 'Caso de regressão ' + suffix
+  const auxiliaryTitle = 'Caso auxiliar ' + suffix
   const version = 'v-qa-' + suffix
   const defect = 'https://example.com/defeitos/42'
+
+  const auxiliary = await request.post('/api/v1/test-cases', {
+    headers: { 'Idempotency-Key': randomUUID() },
+    data: { title: auxiliaryTitle, steps: ['Executar o teste.'], expectedResult: 'Resultado esperado.' },
+  })
+  expect(auxiliary.status()).toBe(201)
 
   await page.goto('/test-cases')
   await page.getByRole('link', { name: 'Novo caso' }).click()
@@ -24,7 +32,7 @@ test('preserva a falha e o defeito depois de reexecutar e encerrar uma rodada', 
   await page.getByRole('button', { name: 'Abrir rodada' }).click()
   await expect(page.getByRole('alert')).toContainText('Selecione pelo menos um caso.')
   await page.getByRole('checkbox', { name: new RegExp(title) }).check()
-  await page.getByRole('checkbox', { name: /Aplicar cupom válido/ }).check()
+  await page.getByRole('checkbox', { name: new RegExp(auxiliaryTitle) }).check()
   await page.getByRole('button', { name: 'Abrir rodada' }).click()
   await expect(page.getByRole('heading', { name: 'Rodada ' + version })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Encerrar rodada' })).toBeDisabled()
@@ -50,7 +58,7 @@ test('preserva a falha e o defeito depois de reexecutar e encerrar uma rodada', 
   const firstItem = page.getByRole('article').filter({ has: page.getByRole('heading', { name: '1. ' + title, exact: true }) })
   await expect(firstItem.getByRole('button', { name: 'Histórico de tentativas (2)' })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Registrar resultado de Aplicar cupom válido' }).click()
+  await page.getByRole('button', { name: 'Registrar resultado de ' + auxiliaryTitle }).click()
   await page.getByLabel('Resultado', { exact: true }).selectOption('PASSED')
   await page.getByRole('button', { name: 'Salvar resultado' }).click()
   await page.getByRole('button', { name: 'Encerrar rodada' }).click()
@@ -91,7 +99,13 @@ test('preserva a falha e o defeito depois de reexecutar e encerrar uma rodada', 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
 
-test('a navegação principal e o formulário podem ser alcançados por teclado', async ({ page }) => {
+test('a navegação principal e o formulário podem ser alcançados por teclado', async ({ page, request }) => {
+  const title = 'Caso de teclado ' + randomUUID()
+  const created = await request.post('/api/v1/test-cases', {
+    headers: { 'Idempotency-Key': randomUUID() },
+    data: { title, steps: ['Executar o teste.'], expectedResult: 'Resultado esperado.' },
+  })
+  expect(created.status()).toBe(201)
   await page.goto('/runs/new')
   await page.keyboard.press('Tab')
   await expect(page.getByRole('link', { name: 'Ir para o conteúdo' })).toBeFocused()
@@ -102,7 +116,7 @@ test('a navegação principal e o formulário podem ser alcançados por teclado'
   await page.getByLabel('Versão').focus()
   await page.keyboard.type('v-teclado')
   await page.keyboard.press('Tab')
-  const checkbox = page.getByRole('checkbox', { name: /Aplicar cupom válido/ })
+  const checkbox = page.getByRole('checkbox', { name: new RegExp(title) })
   await expect(firstCheckbox).toBeFocused()
   await page.keyboard.press('Space')
   await expect(firstCheckbox).toBeChecked()

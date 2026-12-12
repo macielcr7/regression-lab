@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 type Resource<T> =
   | { status: 'loading' }
@@ -19,9 +19,12 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<T>) {
     return () => control.abort()
   }, [load, revision])
 
+  const retry = useCallback(() => setRevision((current) => current + 1), [])
+  const replace = useCallback((data: T) => setState({ status: 'ready', data }), [])
+
   return {
     state,
-    retry: () => setRevision((current) => current + 1),
-    replace: (data: T) => setState({ status: 'ready', data }),
+    retry,
+    replace,
   }
 }

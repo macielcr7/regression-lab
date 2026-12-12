@@ -1,8 +1,18 @@
 # Regression Lab
 
-**Documentação da versão `v0.2.0`**
+**Documentação da versão `v0.3.0`**
 
-O Regression Lab é uma ferramenta de regressão manual por versão. Um QA mantém um catálogo de casos, seleciona quais executar em uma rodada, registra os resultados e consulta o histórico com as instruções usadas naquela execução. A edição de demonstração em Docker Compose permite que outros QAs pratiquem testes de interface, de API e de automação.
+O Regression Lab organiza o catálogo e o histórico das rodadas de regressão por versão. Um QA registra execuções manuais, importa resultados automatizados e consulta as instruções usadas na rodada. A demonstração em Docker Compose permite praticar testes de interface, API e automação.
+
+## v0.3.0
+
+| Documento | Conteúdo |
+| --- | --- |
+| [Planejamento e especificações](v0.3/README.md) · [Plano de entrega](v0.3/delivery-plan.md) | Requisitos de importação JUnit, RabbitMQ, idempotência, retries, DLQ e interface. |
+| [Arquitetura e migração](v0.3/architecture.md) | Outbox, transações, referências de automação e estados do processamento. |
+| [Plano de testes](v0.3/qa/test-plan.md) | Matriz de aceitação, roteiro em Compose e verificação dos serviços. |
+| [Guia operacional](v0.3/operations-plan.md) | Upload pela interface e API, diagnóstico, atualização e recuperação da outbox. |
+| [Contrato OpenAPI](../specs/openapi.yaml) | Operações de upload, acompanhamento e conciliação. |
 
 ## v0.2.0
 

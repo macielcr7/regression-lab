@@ -1,5 +1,13 @@
 # Notas da versão
 
+## v0.3.0
+
+- Importação assíncrona de JUnit XML por rodada, com acompanhamento do envio, filtro de resultados e referência opcional de build.
+- Vínculo por classe e nome do teste, copiado para a rodada. Os resultados aplicados constam no histórico com origem automatizada. O relatório identifica conflitos com gravações concorrentes.
+- Transactional outbox no PostgreSQL, worker Spring Boot e RabbitMQ com confirmação de publicação e consumo idempotente. Falhas transitórias usam retries persistidos, e falhas finais seguem para a DLQ.
+- Docker Compose com fila persistente, métricas de processamento e ensaios de recuperação do broker e de restauração da outbox.
+- Atualização da v0.2.0 por Flyway e exemplos de uso no [guia operacional](docs/v0.3/operations-plan.md).
+
 ## v0.2.0
 
 - Histórico paginado de tentativas por item, com observação, horário e referência opcional de defeito. O resumo usa o último resultado.

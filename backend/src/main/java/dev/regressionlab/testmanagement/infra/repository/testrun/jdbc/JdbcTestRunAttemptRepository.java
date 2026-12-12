@@ -27,8 +27,9 @@ public class JdbcTestRunAttemptRepository implements TestRunAttemptRepository, T
     @Override
     public void save(TestRunAttempt attempt) {
         jdbc.sql("""
-                insert into test_run_attempts (id, run_item_id, number, status, note, defect_url, recorded_at, origin)
-                values (:id, :itemId, :number, :status, :note, :defectUrl, :recordedAt, :origin)
+                insert into test_run_attempts
+                    (id, run_item_id, number, status, note, defect_url, recorded_at, origin, import_id)
+                values (:id, :itemId, :number, :status, :note, :defectUrl, :recordedAt, :origin, :importId)
                 """)
                 .param("id", attempt.id())
                 .param("itemId", attempt.itemId())
@@ -38,6 +39,7 @@ public class JdbcTestRunAttemptRepository implements TestRunAttemptRepository, T
                 .param("defectUrl", attempt.defectUrl(), Types.VARCHAR)
                 .param("recordedAt", attempt.recordedAt().atOffset(ZoneOffset.UTC))
                 .param("origin", attempt.origin().name())
+                .param("importId", attempt.importId(), Types.OTHER)
                 .update();
     }
 
@@ -53,7 +55,7 @@ public class JdbcTestRunAttemptRepository implements TestRunAttemptRepository, T
         long count = jdbc.sql("select count(*) from test_run_attempts where run_item_id = :itemId")
                 .param("itemId", itemId).query(Long.class).single();
         List<TestRunAttempt> attempts = jdbc.sql("""
-                select id, number, status, note, defect_url, recorded_at, origin
+                select id, number, status, note, defect_url, recorded_at, origin, import_id
                 from test_run_attempts where run_item_id = :itemId
                 order by number desc limit :size offset :offset
                 """)
@@ -62,7 +64,8 @@ public class JdbcTestRunAttemptRepository implements TestRunAttemptRepository, T
                         row.getObject("id", UUID.class), itemId, row.getInt("number"),
                         ExecutionStatus.valueOf(row.getString("status")), row.getString("note"),
                         row.getString("defect_url"), row.getObject("recorded_at", OffsetDateTime.class).toInstant(),
-                        TestRunAttempt.Origin.valueOf(row.getString("origin"))))
+                        TestRunAttempt.Origin.valueOf(row.getString("origin")),
+                        row.getObject("import_id", UUID.class)))
                 .list();
         return new PageResult<>(attempts, page, count);
     }

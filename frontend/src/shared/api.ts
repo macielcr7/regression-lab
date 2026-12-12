@@ -24,6 +24,7 @@ const errorMessages: Record<string, string> = {
   TEST_CASE_UNAVAILABLE: 'Alguns casos ficaram indisponíveis. Revise a seleção e tente novamente.',
   TEST_RUN_NOT_FOUND: 'Rodada não encontrada.',
   TEST_RUN_ITEM_NOT_FOUND: 'Item não encontrado nesta rodada.',
+  TEST_RUN_IMPORT_NOT_FOUND: 'Importação não encontrada nesta rodada.',
   TEST_RUN_PENDING_ITEMS: 'Resolva todos os itens para encerrar esta rodada.',
   TEST_RUN_CLOSED: 'Esta rodada já foi encerrada.',
   RESULT_NOTE_REQUIRED: 'Preencha a observação para este resultado.',
@@ -31,6 +32,7 @@ const errorMessages: Record<string, string> = {
   REVISION_CONFLICT: 'Outra alteração foi salva. Consulte a versão atual para revisar seu rascunho.',
   WRITE_RETRYABLE: 'A gravação ainda pode estar em andamento. Aguarde um momento e reenvie os mesmos dados.',
   IDEMPOTENCY_KEY_REUSED: 'Este envio já foi registrado com outros dados. Revise a operação antes de tentar novamente.',
+  IMPORT_PAYLOAD_TOO_LARGE: 'O arquivo deve ter no máximo 5 MiB.',
 }
 
 export function getErrorMessage(error: unknown, fallback: string): string {
@@ -47,7 +49,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 export async function apiResponse<T>(path: string, options: RequestInit = {}): Promise<{ data: T; headers: Headers }> {
   const headers = new Headers(options.headers)
   headers.set('Accept', 'application/json, application/problem+json')
-  if (options.body) {
+  if (options.body && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json')
   }
 

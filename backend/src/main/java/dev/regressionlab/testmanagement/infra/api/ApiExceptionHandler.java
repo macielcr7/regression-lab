@@ -16,6 +16,8 @@ import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 
 @RestControllerAdvice
 class ApiExceptionHandler {
@@ -40,7 +42,7 @@ class ApiExceptionHandler {
     @ExceptionHandler(ApplicationException.class)
     ResponseEntity<ProblemDetail> application(ApplicationException exception) {
         int status = switch (exception.code()) {
-            case TEST_CASE_NOT_FOUND, TEST_RUN_NOT_FOUND -> 404;
+            case TEST_CASE_NOT_FOUND, TEST_RUN_NOT_FOUND, TEST_RUN_IMPORT_NOT_FOUND -> 404;
             case TEST_CASE_UNAVAILABLE -> 422;
             case IDEMPOTENCY_KEY_REUSED -> 409;
             case WRITE_RETRYABLE -> 503;
@@ -79,7 +81,20 @@ class ApiExceptionHandler {
 
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
     ResponseEntity<ProblemDetail> unsupportedMediaType() {
-        return response(problem(415, "UNSUPPORTED_MEDIA_TYPE", "Send the body as application/json."));
+        return response(problem(415, "UNSUPPORTED_MEDIA_TYPE", "Send the supported content type for this operation."));
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    ResponseEntity<ProblemDetail> importPayloadTooLarge() {
+        return response(problem(413, "IMPORT_PAYLOAD_TOO_LARGE", "The upload exceeds the allowed size."));
+    }
+
+    @ExceptionHandler(MultipartException.class)
+    ResponseEntity<ProblemDetail> malformedUpload() {
+        String message = "Provide one JUnit XML file in a multipart request.";
+        ProblemDetail problem = problem(400, "VALIDATION_ERROR", message);
+        problem.setProperty("fieldErrors", List.of(new FieldError("file", message)));
+        return response(problem);
     }
 
     @ExceptionHandler(Exception.class)

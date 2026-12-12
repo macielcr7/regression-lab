@@ -20,9 +20,15 @@ public final class UpdateTestCaseUseCase {
     }
 
     public TestCase execute(UUID id, TestCaseContent content, long expectedRevision) {
+        return execute(id, content, true, expectedRevision);
+    }
+
+    public TestCase execute(UUID id, TestCaseContent content, boolean automationRefProvided, long expectedRevision) {
         return transactions.execute(() -> {
             TestCase existing = repository.findByIdForUpdate(id).orElseThrow(ApplicationException::caseNotFound);
-            TestCase updated = existing.edit(content, expectedRevision, clock.instant());
+            TestCaseContent updatedContent = automationRefProvided ? content
+                    : content.withAutomationRef(existing.content().automationRef());
+            TestCase updated = existing.edit(updatedContent, expectedRevision, clock.instant());
             if (updated != existing) {
                 repository.save(updated);
             }

@@ -74,7 +74,8 @@ class TestCaseController {
     ResponseEntity<TestCaseResponse> update(@PathVariable String caseId, @RequestHeader HttpHeaders headers,
                                             @Valid @RequestBody SaveTestCaseRequest request) {
         var id = RequestValues.uuid(caseId, "caseId");
-        return detail(update.execute(id, request.toContent(), WriteHeaders.caseRevision(headers, id)));
+        return detail(update.execute(id, request.toContent(), request.automationRefProvided(),
+                WriteHeaders.caseRevision(headers, id)));
     }
 
     @PostMapping("/{caseId}/archive")

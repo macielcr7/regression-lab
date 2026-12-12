@@ -9,13 +9,70 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+  servlet:
+    multipart:
+      max-file-size: 6MB
+      max-request-size: 6MB
+  rabbitmq:
+    host: ${REGRESSION_LAB_RABBITMQ_HOST:127.0.0.1}
+    port: ${REGRESSION_LAB_RABBITMQ_PORT:5672}
+    username: ${REGRESSION_LAB_RABBITMQ_USER:guest}
+    password: ${REGRESSION_LAB_RABBITMQ_PASSWORD:guest}
+    connection-timeout: 3s
+    channel-rpc-timeout: 5s
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
 server:
   address: ${REGRESSION_LAB_BIND_ADDRESS:127.0.0.1}
   port: ${PORT:8080}
+  tomcat:
+    max-swallow-size: 6MB
 management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: db,readinessState
+  health:
+    rabbit:
+      enabled: false
 regression-lab:
   demo-enabled: ${REGRESSION_LAB_DEMO_ENABLED:false}
+  import-messaging:
+    poll-delay: ${REGRESSION_LAB_OUTBOX_POLL_DELAY:1s}
+    recovery-delay: ${REGRESSION_LAB_IMPORT_RECOVERY_DELAY:5s}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: api | worker
+management:
+  endpoint:
+    health:
+      group:
+        broker:
+          include: rabbit
+  health:
+    rabbit:
+      enabled: true
+
+---
+spring:
+  config:
+    activate:
+      on-profile: worker
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: db,readinessState,rabbit,importConsumer

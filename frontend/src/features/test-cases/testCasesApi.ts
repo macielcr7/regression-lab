@@ -2,7 +2,8 @@ import { api, apiResponse, pageQuery } from '../../shared/api'
 import type { Page } from '../../shared/api'
 
 export type CaseStatus = 'ACTIVE' | 'ARCHIVED'
-export type CaseContent = { title: string; steps: string[]; expectedResult: string }
+export type AutomationReference = { className: string; testName: string }
+export type CaseContent = { title: string; steps: string[]; expectedResult: string; automationRef?: AutomationReference | null }
 export type TestCase = CaseContent & { id: string; status: CaseStatus; createdAt: string; updatedAt: string }
 export type TestCaseDetail = TestCase & { etag: string }
 

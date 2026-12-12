@@ -26,7 +26,11 @@ public final class CreateTestCaseUseCase {
 
     public IdempotentWrite.Result<TestCase> execute(TestCaseContent content, IdempotencyStore.Key key) {
         String fingerprint = RequestFingerprint.of(
-                Stream.concat(Stream.of(content.title(), content.expectedResult()), content.steps().stream()).toList());
+                Stream.concat(Stream.of(content.title(), content.expectedResult()),
+                        Stream.concat(content.steps().stream(), Stream.of(
+                                content.automationRef() == null ? null : content.automationRef().className(),
+                                content.automationRef() == null ? null : content.automationRef().testName())))
+                        .toList());
         return writes.execute(key, fingerprint, () -> {
             TestCase testCase = TestCase.create(content, clock.instant());
             repository.save(testCase);

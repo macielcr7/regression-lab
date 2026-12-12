@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   backend:
-    name: Java e PostgreSQL
+    name: Java, PostgreSQL e RabbitMQ
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -47,7 +47,7 @@ jobs:
       - run: npm run build
 
   browser:
-    name: Navegador, recuperação do proxy e restauração
+    name: Navegador, mensageria e restauração
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -73,6 +73,12 @@ jobs:
             frontend/playwright-report
             frontend/test-results
           if-no-files-found: ignore
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-junit
+          path: frontend/test-results/playwright-junit.xml
+          if-no-files-found: error
       - if: failure()
         run: docker compose -p regression-lab-qa -f compose.yaml -f qa/compose.proxy.yaml logs --no-color
       - if: always()

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -13,16 +14,33 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import dev.regressionlab.testmanagement.application.ApplicationException;
 import dev.regressionlab.testmanagement.application.port.IdempotencyStore;
+import dev.regressionlab.testmanagement.application.port.ImportOutbox;
+import dev.regressionlab.testmanagement.application.port.JunitReportReader;
+import dev.regressionlab.testmanagement.application.port.TransactionRunner;
 import dev.regressionlab.testmanagement.application.usecase.testcase.ArchiveTestCaseUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testrun.CloseTestRunUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testrun.OpenTestRunCommand;
 import dev.regressionlab.testmanagement.application.usecase.testrun.OpenTestRunUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testrun.RecordTestResultCommand;
 import dev.regressionlab.testmanagement.application.usecase.testrun.RecordTestResultUseCase;
+import dev.regressionlab.testmanagement.application.usecase.testrunimport.ProcessTestRunImportUseCase;
+import dev.regressionlab.testmanagement.application.usecase.testrunimport.SubmitTestRunImportCommand;
+import dev.regressionlab.testmanagement.application.usecase.testrunimport.SubmitTestRunImportUseCase;
 import dev.regressionlab.testmanagement.domain.DomainException;
 import dev.regressionlab.testmanagement.domain.entity.testrun.ExecutionStatus;
 import dev.regressionlab.testmanagement.domain.entity.testrun.TestRun;
 import dev.regressionlab.testmanagement.domain.entity.testrun.TestRunStatus;
+import dev.regressionlab.testmanagement.domain.entity.testrunimport.ImportEvent;
+import dev.regressionlab.testmanagement.domain.repository.testrun.TestRunAttemptRepository;
+import dev.regressionlab.testmanagement.domain.repository.testrun.TestRunRepository;
+import dev.regressionlab.testmanagement.domain.repository.testrunimport.TestRunImportRepository;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -40,11 +58,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.RequestBuilder;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -78,11 +97,22 @@ class RegressionLabApiIT {
     @Autowired private OpenTestRunUseCase openRun;
     @Autowired private RecordTestResultUseCase recordResult;
     @Autowired private CloseTestRunUseCase closeRun;
+    @Autowired private ProcessTestRunImportUseCase processImport;
+    @Autowired private SubmitTestRunImportUseCase submitImport;
+    @Autowired private TestRunImportRepository importStore;
+    @Autowired private TestRunRepository runStore;
+    @Autowired private TestRunAttemptRepository attemptStore;
+    @Autowired private ImportOutbox outbox;
+    @Autowired private TransactionRunner transactionRunner;
+    @Autowired private JunitReportReader junitReader;
     private OpenApiAssertions contract;
 
     @BeforeEach
     void clearTables() throws Exception {
-        jdbc.execute("truncate test_run_attempts, test_run_items, test_runs, test_cases, idempotency_records");
+        jdbc.execute("""
+                truncate test_run_import_entries, outbox_events, test_run_imports, test_run_attempts,
+                         test_run_items, test_runs, test_cases, idempotency_records
+                """);
         contract = new OpenApiAssertions();
     }
 
@@ -458,6 +488,282 @@ class RegressionLabApiIT {
                 .andExpect(jsonPath("$.items[0].number").value(1));
     }
 
+    @Test
+    void reconcilesJUnitWithoutReplacingAConcurrentManualResult() throws Exception {
+        UUID first = createLinkedCase("Valid coupon", "appliesValidCoupon");
+        UUID second = createLinkedCase("Expired coupon", "rejectsExpiredCoupon");
+        var run = body(open("v-import", List.of(first, second)));
+        UUID runId = id(run);
+        UUID firstItem = id(run.path("items").get(0));
+        UUID secondItem = id(run.path("items").get(1));
+        UUID key = UUID.randomUUID();
+        byte[] report = junitFixture();
+        var accepted = body(upload(runId, key, report, "checkout.xml", "https://example.com/42")
+                .andExpect(status().isAccepted()).andExpect(header().string("Idempotency-Replayed", "false"))
+                .andExpect(header().string("Location", startsWith(importPath(runId) + "/")))
+                .andExpect(jsonPath("$.status").value("QUEUED")));
+        UUID job = id(accepted);
+        var event = processingEvent(job, 1);
+        var location = importPath(runId) + "/" + job;
+
+        record(runId, firstItem, "PASSED", "Manual result").andExpect(status().isOk());
+        processImport.execute(event);
+        processImport.execute(event);
+        checked(get(location)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.processingAttempts").value(1))
+                .andExpect(jsonPath("$.totals.total").value(4))
+                .andExpect(jsonPath("$.totals.conflicts").value(1))
+                .andExpect(jsonPath("$.totals.applied").value(1))
+                .andExpect(jsonPath("$.totals.unmatched").value(1))
+                .andExpect(jsonPath("$.totals.skipped").value(1));
+        checked(get(location + "/entries").param("disposition", "CONFLICT").param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].itemId").value(firstItem.toString()))
+                .andExpect(jsonPath("$.items[0].attemptId").value((Object) null));
+        history(runId, secondItem).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.items[0].origin").value("IMPORTED"))
+                .andExpect(jsonPath("$.items[0].importId").value(job.toString()))
+                .andExpect(jsonPath("$.items[0].status").value("FAILED"));
+        history(runId, firstItem).andExpect(jsonPath("$.items[0].note").value("Manual result"));
+        assertThat(jdbc.queryForObject("select report_xml is null from test_run_imports where id = ?",
+                Boolean.class, job)).isTrue();
+
+        closeRun.execute(runId);
+        upload(runId, key, report, "renamed.xml", "https://example.com/42").andExpect(status().isAccepted())
+                .andExpect(header().string("Idempotency-Replayed", "true"))
+                .andExpect(header().string("Location", location))
+                .andExpect(jsonPath("$.fileName").value("checkout.xml"))
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
+        upload(runId, key, report, "checkout.xml", "https://example.com/99").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+        upload(runId, UUID.randomUUID(), report, "checkout.xml", null).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("TEST_RUN_CLOSED"));
+        UUID otherRun = id(body(open("v-other", List.of(second))));
+        checked(get(importPath(otherRun) + "/" + job)).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("TEST_RUN_IMPORT_NOT_FOUND"));
+    }
+
+    @Test
+    void validatesMultipartAndRollsBackAnUnacceptedImport() throws Exception {
+        UUID runId = id(body(open("v-upload", List.of(createCase("Case")))));
+        var path = importPath(runId);
+        checked(multipart(path).header(WriteHeaders.IDEMPOTENCY_KEY, UUID.randomUUID()))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("file"));
+        checked(multipart(path)
+                .file(new MockMultipartFile("file", "a.xml", "text/xml", junitFixture()))
+                .file(new MockMultipartFile("file", "b.xml", "text/xml", junitFixture()))
+                .header(WriteHeaders.IDEMPOTENCY_KEY, UUID.randomUUID()))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("file"));
+        upload(runId, UUID.randomUUID(), junitFixture(), "checkout.xml", "file:///report.xml")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("buildUrl"));
+        upload(runId, UUID.randomUUID(), new byte[SubmitTestRunImportCommand.MAX_FILE_BYTES + 1], "large.xml", null)
+                .andExpect(status().is(413)).andExpect(jsonPath("$.code").value("IMPORT_PAYLOAD_TOO_LARGE"));
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnsupportedMediaType()).andExpect(jsonPath("$.code").value("UNSUPPORTED_MEDIA_TYPE"));
+        checked(multipart(path).file(new MockMultipartFile("file", "image.png", "image/png", new byte[]{1}))
+                .header(WriteHeaders.IDEMPOTENCY_KEY, UUID.randomUUID()))
+                .andExpect(status().isUnsupportedMediaType()).andExpect(jsonPath("$.code").value("UNSUPPORTED_MEDIA_TYPE"));
+        UUID key = UUID.randomUUID();
+        upload(UNKNOWN, key, junitFixture(), "checkout.xml", null).andExpect(status().isNotFound());
+        assertThat(jdbc.queryForObject("select count(*) from idempotency_records where request_key = ?", Long.class, key))
+                .isZero();
+        assertThat(jdbc.queryForObject("select count(*) from test_run_imports", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from outbox_events", Long.class)).isZero();
+
+        byte[] report = junitFixture();
+        checked(multipart(path).file(new MockMultipartFile("file", "checkout.xml", "text/xml", report)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REQUIRED"));
+        checked(multipart(path).file(new MockMultipartFile("file", "checkout.xml", "text/xml", report))
+                .header(WriteHeaders.IDEMPOTENCY_KEY, "bad-key"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_IDEMPOTENCY_KEY"));
+        transactions.executeWithoutResult(tx -> {
+            submitImport.execute(new SubmitTestRunImportCommand(runId, "checkout.xml", null, report),
+                    new IdempotencyStore.Key("POST", path, key));
+            tx.setRollbackOnly();
+        });
+        assertThat(jdbc.queryForObject("select count(*) from outbox_events", Long.class)).isZero();
+        upload(runId, key, report, "checkout.xml", null).andExpect(status().isAccepted())
+                .andExpect(header().string("Idempotency-Replayed", "false"));
+    }
+
+    @Test
+    void convergesConcurrentUploadsIntoOneJobAndOutboxEvent() throws Exception {
+        UUID runId = id(body(open("v-upload", List.of(createCase("Case")))));
+        UUID key = UUID.randomUUID();
+        byte[] report = junitFixture();
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            java.util.concurrent.Callable<List<String>> write = () -> {
+                await(start);
+                var response = upload(runId, key, report, "checkout.xml", null)
+                        .andExpect(status().isAccepted()).andReturn().getResponse();
+                return List.of(response.getHeader("Location"), response.getHeader("Idempotency-Replayed"));
+            };
+            var one = executor.submit(write);
+            var two = executor.submit(write);
+            start.countDown();
+            var first = one.get(10, TimeUnit.SECONDS);
+            var second = two.get(10, TimeUnit.SECONDS);
+            assertThat(first.getFirst()).isEqualTo(second.getFirst());
+            assertThat(List.of(first.getLast(), second.getLast())).containsExactlyInAnyOrder("false", "true");
+        }
+        checked(get(importPath(runId))).andExpect(jsonPath("$.totalElements").value(1));
+        assertThat(jdbc.queryForObject("select count(*) from outbox_events", Long.class)).isEqualTo(1L);
+    }
+
+    @Test
+    void rejectsInvalidReportsAndAClosureBeforeApplication() throws Exception {
+        UUID caseId = createLinkedCase("Checkout", "appliesValidCoupon");
+        var run = body(open("v-upload", List.of(caseId)));
+        UUID runId = id(run);
+        UUID item = id(run.path("items").get(0));
+        UUID malformed = id(body(upload(runId, UUID.randomUUID(), "<testsuite>".getBytes(StandardCharsets.UTF_8),
+                "invalid.xml", null).andExpect(status().isAccepted())));
+        processImport.execute(processingEvent(malformed, 1));
+        checked(get(importPath(runId) + "/" + malformed)).andExpect(jsonPath("$.error.code").value("JUNIT_XML_INVALID"))
+                .andExpect(jsonPath("$.status").value("REJECTED"));
+
+        UUID afterClose = id(body(upload(runId, UUID.randomUUID(), junitFixture(), "checkout.xml", null)));
+        record(runId, item, "PASSED", null).andExpect(status().isOk());
+        closeRun.execute(runId);
+        processImport.execute(processingEvent(afterClose, 1));
+        checked(get(importPath(runId) + "/" + afterClose)).andExpect(jsonPath("$.status").value("REJECTED"))
+                .andExpect(jsonPath("$.error.code").value("TEST_RUN_CLOSED"));
+        history(runId, item).andExpect(jsonPath("$.totalElements").value(1));
+        assertThat(jdbc.queryForObject("select count(*) from outbox_events where type = 'FAILED'", Long.class)).isZero();
+    }
+
+    @Test
+    void classifiesAmbiguitiesAndConcurrentDeliveriesApplyOnlyOnce() throws Exception {
+        UUID first = createLinkedCase("First shared case", "shared");
+        UUID second = createLinkedCase("Second shared case", "shared");
+        UUID duplicate = createLinkedCase("Duplicate in report", "duplicate");
+        UUID selected = createLinkedCase("Single match", "selected");
+        var run = body(open("v-concurrent", List.of(first, second, duplicate, selected)));
+        UUID runId = id(run);
+        UUID selectedItem = id(run.path("items").get(3));
+        byte[] report = """
+                <testsuite>
+                  <testcase classname="CheckoutTest" name="shared"/>
+                  <testcase classname="CheckoutTest" name="duplicate"/>
+                  <testcase classname="CheckoutTest" name="duplicate"/>
+                  <testcase name="missingClass"/>
+                  <testcase classname="CheckoutTest" name="selected"/>
+                </testsuite>
+                """.getBytes(StandardCharsets.UTF_8);
+        UUID job = id(body(upload(runId, UUID.randomUUID(), report, "checkout.xml", null)));
+        var event = processingEvent(job, 1);
+        var readers = new CountDownLatch(2);
+        var parallelProcess = new ProcessTestRunImportUseCase(importStore, runStore, attemptStore, xml -> {
+            readers.countDown();
+            await(readers);
+            return junitReader.read(xml);
+        }, outbox, transactionRunner, Clock.systemUTC());
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var a = executor.submit(() -> parallelProcess.execute(event));
+            var b = executor.submit(() -> parallelProcess.execute(event));
+            a.get(10, TimeUnit.SECONDS);
+            b.get(10, TimeUnit.SECONDS);
+        }
+        String location = importPath(runId) + "/" + job;
+        checked(get(location)).andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.processingAttempts").value(1))
+                .andExpect(jsonPath("$.totals.ambiguous").value(3))
+                .andExpect(jsonPath("$.totals.invalidIdentity").value(1))
+                .andExpect(jsonPath("$.totals.applied").value(1));
+        checked(get(location + "/entries").param("disposition", "AMBIGUOUS").param("page", "1").param("size", "2"))
+                .andExpect(jsonPath("$.items[0].position").value(3))
+                .andExpect(jsonPath("$.totalElements").value(3));
+        history(runId, selectedItem).andExpect(jsonPath("$.totalElements").value(1));
+    }
+
+    @Test
+    void persistsRetryScheduleAndOneTerminalEventAfterFourAttempts() throws Exception {
+        UUID runId = id(body(open("v-upload", List.of(createCase("Case")))));
+        UUID job = id(body(upload(runId, UUID.randomUUID(), junitFixture(), "checkout.xml", null)));
+        var location = importPath(runId) + "/" + job;
+        int[] waits = {10, 30, 120};
+        for (int attempt = 1; attempt <= 4; attempt++) {
+            var event = processingEvent(job, attempt);
+            var clock = Clock.fixed(event.availableAt().plusSeconds(1), ZoneOffset.UTC);
+            var failingProcess = new ProcessTestRunImportUseCase(importStore, runStore, attemptStore,
+                    xml -> { throw new IllegalStateException("simulated processing failure"); },
+                    outbox, transactionRunner, clock);
+            failingProcess.execute(event);
+            failingProcess.execute(event);
+            checked(get(location)).andExpect(jsonPath("$.processingAttempts").value(attempt));
+            if (attempt <= waits.length) {
+                checked(get(location)).andExpect(jsonPath("$.status").value("RETRY_SCHEDULED"));
+                assertThat(processingEvent(job, attempt + 1).availableAt())
+                        .isEqualTo(clock.instant().plusSeconds(waits[attempt - 1]));
+            }
+        }
+        checked(get(location)).andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.error.code").value("IMPORT_PROCESSING_FAILED"))
+                .andExpect(jsonPath("$.nextRetryAt").value((Object) null));
+        assertThat(jdbc.queryForObject("select count(*) from outbox_events where type = 'FAILED'", Long.class))
+                .isEqualTo(1L);
+    }
+
+    @Test
+    void recoversAReopenedScheduledEventAtItsOriginalTime() throws Exception {
+        UUID run = id(body(open("v-recovery", List.of(createLinkedCase("Checkout", "appliesValidCoupon")))));
+        UUID job = id(body(upload(run, UUID.randomUUID(), junitFixture(), "checkout.xml", null)));
+        var first = processingEvent(job, 1);
+        var failing = new ProcessTestRunImportUseCase(importStore, runStore, attemptStore, xml -> {
+            throw new IllegalStateException("simulated processing failure");
+        }, outbox, transactionRunner, Clock.fixed(first.availableAt().plusSeconds(1), ZoneOffset.UTC));
+        failing.execute(first);
+        var scheduled = processingEvent(job, 2);
+        jdbc.update("update outbox_events set published_at = clock_timestamp() where import_id = ?", job);
+        jdbc.execute(Files.readString(Path.of("..", "ops", "recover-import-outbox.sql")));
+        assertThat(processingEvent(job, 2)).isEqualTo(scheduled);
+        assertThat(jdbc.queryForList("select processing_attempt from outbox_events where published_at is null", Integer.class))
+                .containsExactly(2);
+
+        var premature = new ProcessTestRunImportUseCase(importStore, runStore, attemptStore, junitReader, outbox,
+                transactionRunner, Clock.fixed(scheduled.availableAt().minusSeconds(1), ZoneOffset.UTC));
+        assertThatThrownBy(() -> premature.execute(scheduled)).isInstanceOf(IllegalStateException.class);
+        var due = new ProcessTestRunImportUseCase(importStore, runStore, attemptStore, junitReader, outbox,
+                transactionRunner, Clock.fixed(scheduled.availableAt(), ZoneOffset.UTC));
+        due.execute(first);
+        due.execute(scheduled);
+        checked(get(importPath(run) + "/" + job)).andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.processingAttempts").value(2))
+                .andExpect(jsonPath("$.totals.applied").value(1));
+    }
+
+    private ImportEvent processingEvent(UUID job, int attempt) {
+        return jdbc.queryForObject("""
+                select event_id, available_at from outbox_events
+                where import_id = ? and type = 'PROCESS' and processing_attempt = ?
+                """, (row, number) -> new ImportEvent(row.getObject(1, UUID.class), job, attempt, ImportEvent.Type.PROCESS,
+                row.getObject(2, OffsetDateTime.class).toInstant(), null), job, attempt);
+    }
+
+    private ResultActions upload(UUID runId, UUID key, byte[] report, String name, String buildUrl) throws Exception {
+        var request = multipart(importPath(runId)).file(new MockMultipartFile("file", name, "text/xml", report))
+                .header(WriteHeaders.IDEMPOTENCY_KEY, key);
+        if (buildUrl != null) {
+            request.param("buildUrl", buildUrl);
+        }
+        return checked(request);
+    }
+
+    private static byte[] junitFixture() throws Exception {
+        return Files.readAllBytes(Path.of("..", "specs", "v0.3", "examples", "junit-checkout.xml"));
+    }
+
+    private static String importPath(UUID runId) {
+        return RUNS + "/" + runId + "/imports";
+    }
+
+    private UUID createLinkedCase(String title, String automationName) throws Exception {
+        var payload = new LinkedHashMap<>(caseContent(title));
+        payload.put("automationRef", Map.of("className", "CheckoutTest", "testName", automationName));
+        return id(body(createCaseJson(json.writeValueAsString(payload), UUID.randomUUID()).andExpect(status().isCreated())));
+    }
+
     private UUID createCase(String title) throws Exception {
         var response = createCaseJson(json.writeValueAsString(caseContent(title)), UUID.randomUUID())
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("ACTIVE"))
@@ -496,7 +802,7 @@ class RegressionLabApiIT {
         return RUNS + "/" + runId + "/items/" + itemId + "/result";
     }
 
-    private ResultActions checked(MockHttpServletRequestBuilder request) throws Exception {
+    private ResultActions checked(RequestBuilder request) throws Exception {
         return mvc.perform(request).andDo(contract);
     }
 

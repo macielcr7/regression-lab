@@ -1,10 +1,11 @@
 import { LockKeyhole, NotebookPen } from 'lucide-react'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
 import { getErrorMessage } from '../../shared/api'
 import { BackLink, ConfirmDialog, ErrorNotice, Loading, PageHeading } from '../../shared/components'
 import { formatDate } from '../../shared/format'
 import { useResource } from '../../shared/useResource'
+import { ImportList } from '../imports/ImportList'
 import { AttemptHistory } from './AttemptHistory'
 import { RecordTestResultForm } from './RecordTestResultForm'
 import { ResultBadge, RunBadge, RunProgress, RunTotals } from './RunIndicators'
@@ -13,7 +14,7 @@ import type { ResultInput } from './testRunsApi'
 
 export function TestRunPage() {
   const { runId = '' } = useParams()
-  const { state: locationState } = useLocation() as { state: { backTo?: string } | null }
+  const { state: locationState, hash } = useLocation() as { state: { backTo?: string } | null; hash: string }
   const load = useCallback((signal: AbortSignal) => testRunsApi.get(runId, signal), [runId])
   const { state, retry, replace } = useResource(load)
   const [editing, setEditing] = useState<string>()
@@ -22,6 +23,10 @@ export function TestRunPage() {
   const [closing, setClosing] = useState(false)
   const [notice, setNotice] = useState<string>()
   const back = <BackLink to={locationState?.backTo ?? '/runs'}>Rodadas</BackLink>
+
+  useEffect(() => {
+    if (state.status === 'ready' && hash.startsWith('#item-')) document.getElementById(hash.slice(1))?.focus()
+  }, [state.status, hash])
 
   if (state.status === 'loading') return <>{back}<Loading /></>
   if (state.status === 'error') return <>{back}<ErrorNotice retry={retry}>{getErrorMessage(state.error, 'Não foi possível carregar a rodada.')}</ErrorNotice></>
@@ -79,10 +84,11 @@ export function TestRunPage() {
         <RunTotals summary={run.summary} />
         {open && run.summary.pending > 0 && <p id="pending-description" className="muted summary-note">Resolva todos os itens para encerrar a rodada.</p>}
       </section>
+      <ImportList runId={runId} open={open} />
       <section className="items-section" aria-labelledby="run-items">
         <h2 id="run-items">Casos da rodada</h2>
         {run.items.map((item) => (
-          <article key={item.id} className="panel run-item">
+          <article key={item.id} id={'item-' + item.id} tabIndex={-1} className="panel run-item">
             <div className="item-heading">
               <div>
                 <h3>{item.position}. {item.title}</h3>
@@ -101,7 +107,7 @@ export function TestRunPage() {
             </details>
             {item.note && <div className="result-note"><strong>Observação</strong><p>{item.note}</p></div>}
             {item.recordedAt && <p className="muted recorded-at">Resultado registrado em <time dateTime={item.recordedAt}>{formatDate(item.recordedAt)}</time></p>}
-            <AttemptHistory runId={runId} itemId={item.id} count={item.attemptCount} />
+            <AttemptHistory runId={runId} itemId={item.id} count={item.attemptCount} initialExpanded={hash === '#item-' + item.id} />
             {open && editing === item.id && (
               <RecordTestResultForm key={item.id} item={item} onSave={(input, revision, key) => record(item.id, input, revision, key)}
                 onConsult={() => consult(item.id)}
