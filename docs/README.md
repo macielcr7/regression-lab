@@ -1,8 +1,16 @@
 # Regression Lab
 
-**Documentação da versão `v0.3.0`**
+**Documentação da versão `v0.4.0`** · [Notas das versões](../CHANGELOG.md)
 
 O Regression Lab organiza o catálogo e o histórico das rodadas de regressão por versão. Um QA registra execuções manuais, importa resultados automatizados e consulta as instruções usadas na rodada. A demonstração em Docker Compose permite praticar testes de interface, API e automação.
+
+## v0.4.0
+
+| Documento | Conteúdo |
+| --- | --- |
+| [015 · Comparar rodadas](../specs/v0.4/015-compare-test-runs/spec.md) | Regras de comparação, ordem de classificação, indicadores e cenários de teste. |
+| [Painel](design/rodadas.png) · [Relatório](design/comparacao.png) | Telas da demonstração com histórico de checkout. |
+| [Contrato OpenAPI](../specs/openapi.yaml) | Busca paginada, consulta de comparação e link de build no histórico. |
 
 ## v0.3.0
 
