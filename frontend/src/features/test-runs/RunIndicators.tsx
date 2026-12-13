@@ -1,4 +1,4 @@
-import { Check, CircleDashed, LockKeyhole, OctagonAlert, X } from 'lucide-react'
+import { Check, CircleCheck, CircleDashed, CircleX, LockKeyhole, OctagonAlert, X } from 'lucide-react'
 import type { ItemStatus, RunStatus, RunSummary } from './testRunsApi'
 
 const results = {
@@ -26,6 +26,16 @@ export function RunProgress({ summary }: { summary: RunSummary }) {
       <progress value={completed} max={summary.total} aria-label="Progresso da rodada" />
       <span>{completed}/{summary.total}</span>
     </div>
+  )
+}
+
+export function ResultCounts({ summary }: { summary: RunSummary }) {
+  return (
+    <span className="result-counts">
+      <span className="positive"><CircleCheck size={15} aria-hidden="true" />{summary.passed}<span className="sr-only"> aprovados</span></span>
+      <span className="negative"><CircleX size={15} aria-hidden="true" />{summary.failed}<span className="sr-only"> reprovados</span></span>
+      <span className="warning"><OctagonAlert size={15} aria-hidden="true" />{summary.blocked}<span className="sr-only"> bloqueados</span></span>
+    </span>
   )
 }
 

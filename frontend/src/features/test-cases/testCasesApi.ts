@@ -17,8 +17,8 @@ async function caseDetail(route: string, options: RequestInit): Promise<TestCase
 }
 
 export const testCasesApi = {
-  list: (status: CaseStatus, page: number, signal?: AbortSignal) =>
-    api<Page<TestCase>>(path + pageQuery(status, page), { signal }),
+  list: (status: CaseStatus, page: number, signal?: AbortSignal, search?: string) =>
+    api<Page<TestCase>>(path + pageQuery(status, page, search), { signal }),
   get: (id: string, signal?: AbortSignal) => caseDetail(path + '/' + id, { signal }),
   create: (content: CaseContent, key: string) => caseDetail(path, {
     method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(content),

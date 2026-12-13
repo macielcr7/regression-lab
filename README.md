@@ -1,6 +1,10 @@
 # Regression Lab
 
-O Regression Lab reúne execuções manuais e automatizadas em rodadas de regressão. A v0.3.0 importa relatórios JUnit em segundo plano e registra o que a automação executou no histórico de cada caso. A demonstração usa dois casos de checkout fictícios.
+O Regression Lab ajuda equipes de QA a responder **o que voltou a falhar nesta versão?** Organize os casos de teste por rodada, importe resultados JUnit e compare duas execuções até chegar à tentativa que explica a mudança.
+
+[Comparar rodadas](#comparar-rodadas) · [Importar JUnit](#importar-resultados-da-automação) · [API](specs/openapi.yaml) · [Arquitetura e testes](docs/README.md)
+
+![Painel de rodadas com taxa de aprovação por versão, distribuição dos resultados e progresso das execuções](docs/design/rodadas.png)
 
 ## Executar a demonstração
 
@@ -14,9 +18,21 @@ docker compose up -d --build --wait
 
 O Compose sobe web, API, worker, PostgreSQL e RabbitMQ. A API está no endereço da interface, sob `/api/v1`. A porta web pode ser definida com `REGRESSION_LAB_WEB_PORT`. Para parar a aplicação e manter os volumes locais, use `docker compose down`. [Abrir o Regression Lab](http://localhost:3000)
 
+### Comparar rodadas
+
+Na primeira inicialização com o catálogo vazio, a demonstração cria dez casos de checkout e oito rodadas fictícias. Instalações com casos cadastrados preservam seu catálogo e seu histórico.
+
+1. Abra **Comparar**. Na demonstração, a referência é `v2.7.0` e a rodada atual é `v2.8.0`. Ambas têm uma reprovação, mas em casos diferentes.
+2. Clique em **Regressões** e abra o resultado de **Recusar cupom expirado**. A tentativa mostra que o checkout aceitou um cupom vencido.
+3. Volte por **Comparação** e selecione **Recuperações**. O cálculo de frete voltou a passar. Limpe o filtro ou escolha **Imprimir relatório** para imprimir apenas os casos exibidos.
+
+A taxa de aprovação divide o número de aprovados pela soma de aprovados e reprovados. O gráfico **Resultados** também inclui os bloqueados e pendentes e conta cada caso uma vez por rodada. Os gráficos mostram até 4, 8 ou 12 rodadas recentes. A busca e o filtro de estado se aplicam à lista.
+
+[Ver a tela de comparação](docs/design/comparacao.png) · [Regras e critérios de aceitação](specs/v0.4/015-compare-test-runs/spec.md)
+
 ### Importar resultados da automação
 
-1. Abra uma rodada com os dois casos de checkout demonstrativos.
+1. Crie uma rodada com **Aplicar cupom válido** e **Recusar cupom expirado**.
 2. Escolha **Importar resultados** e selecione o XML de exemplo.
 3. Acompanhe a importação até **Concluída**. Confira duas tentativas aplicadas, um teste sem vínculo e um ignorado.
 4. Volte à rodada e abra **Histórico de tentativas** em um dos casos. A origem **Automatizada** dá acesso ao relatório de origem.
@@ -35,6 +51,8 @@ Consulte os cenários concorrentes, a queda simulada do broker e a cobertura de 
 ### Testar pela API
 
 - Consulte os [casos ativos da demonstração](http://localhost:3000/api/v1/test-cases) e as [rodadas](http://localhost:3000/api/v1/test-runs).
+- Busque por versão com `GET /api/v1/test-runs?q=v2.8` ou por título, classe ou nome do teste com `GET /api/v1/test-cases?q=checkout`. A busca ocorre antes da paginação.
+- Compare duas rodadas com `GET /api/v1/test-runs/{runId}/comparison?baselineId={baselineId}`. Cada entrada contém a classificação, os campos que mudaram e o último resultado disponível de cada lado.
 - Envie um UUID v4 em `Idempotency-Key` para criar um caso, abrir uma rodada ou registrar um resultado. Em um reenvio da mesma operação, reutilize a chave. A criação retorna `201` e o cabeçalho `Location`.
 - Envie `If-Match` com o `ETag` lido no detalhe ao editar ou arquivar um caso. Para registrar um resultado, use o `resultEtag` do item. Em um conflito `412`, consulte os dados atuais antes de reaplicar a alteração.
 - Consulte as tentativas em `GET /api/v1/test-runs/{runId}/items/{itemId}/attempts`. O detalhe da rodada mostra a contagem e o resultado mais recente de cada item.
@@ -64,6 +82,6 @@ npm run build
 
 Para o Playwright e os ensaios de recuperação do proxy, broker e backup, use uma instância isolada. O navegador verifica desktop e 360 px. [Executar a verificação local](docs/v0.3/qa/test-plan.md#execução-local)
 
-Para desenvolvimento com Vite, rode `npm run dev` em `frontend` com o backend na porta 8080. O backend usa PostgreSQL local na porta 5432 por padrão. Para outra instância, configure `REGRESSION_LAB_DATABASE_URL`, `REGRESSION_LAB_DATABASE_USER` e `REGRESSION_LAB_DATABASE_PASSWORD`. Use `REGRESSION_LAB_DEMO_ENABLED=true` para adicionar os dois casos de demonstração ao banco de desenvolvimento.
+Para desenvolvimento com Vite, rode `npm run dev` em `frontend` com o backend na porta 8080. O backend usa PostgreSQL local na porta 5432 por padrão. Para outra instância, configure `REGRESSION_LAB_DATABASE_URL`, `REGRESSION_LAB_DATABASE_USER` e `REGRESSION_LAB_DATABASE_PASSWORD`. Use `REGRESSION_LAB_DEMO_ENABLED=true` para carregar a demonstração em um catálogo vazio.
 
 [Notas da versão](CHANGELOG.md) · [Licença MIT](LICENSE)

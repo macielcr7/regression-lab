@@ -51,21 +51,22 @@ public class JdbcTestRunAttemptRepository implements TestRunAttemptRepository, T
 
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public PageResult<TestRunAttempt> list(UUID itemId, PageRequest page) {
+    public PageResult<HistoryEntry> list(UUID itemId, PageRequest page) {
         long count = jdbc.sql("select count(*) from test_run_attempts where run_item_id = :itemId")
                 .param("itemId", itemId).query(Long.class).single();
-        List<TestRunAttempt> attempts = jdbc.sql("""
-                select id, number, status, note, defect_url, recorded_at, origin, import_id
-                from test_run_attempts where run_item_id = :itemId
-                order by number desc limit :size offset :offset
+        List<HistoryEntry> attempts = jdbc.sql("""
+                select a.id, a.number, a.status, a.note, a.defect_url, a.recorded_at, a.origin, a.import_id, i.build_url
+                from test_run_attempts a left join test_run_imports i on i.id = a.import_id
+                where a.run_item_id = :itemId
+                order by a.number desc limit :size offset :offset
                 """)
                 .param("itemId", itemId).param("size", page.size()).param("offset", page.offset())
-                .query((row, rowNumber) -> new TestRunAttempt(
+                .query((row, rowNumber) -> new HistoryEntry(new TestRunAttempt(
                         row.getObject("id", UUID.class), itemId, row.getInt("number"),
                         ExecutionStatus.valueOf(row.getString("status")), row.getString("note"),
                         row.getString("defect_url"), row.getObject("recorded_at", OffsetDateTime.class).toInstant(),
                         TestRunAttempt.Origin.valueOf(row.getString("origin")),
-                        row.getObject("import_id", UUID.class)))
+                        row.getObject("import_id", UUID.class)), row.getString("build_url")))
                 .list();
         return new PageResult<>(attempts, page, count);
     }

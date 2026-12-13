@@ -4,6 +4,7 @@ import dev.regressionlab.testmanagement.application.query.PageRequest;
 import dev.regressionlab.testmanagement.application.query.PageResult;
 import dev.regressionlab.testmanagement.application.query.TestRunOverview;
 import dev.regressionlab.testmanagement.application.query.TestRunQueries;
+import dev.regressionlab.testmanagement.domain.Text;
 import dev.regressionlab.testmanagement.domain.entity.testrun.TestRunStatus;
 
 public final class ListTestRunsUseCase {
@@ -13,7 +14,7 @@ public final class ListTestRunsUseCase {
         this.queries = queries;
     }
 
-    public PageResult<TestRunOverview> execute(TestRunStatus status, PageRequest page) {
-        return queries.list(status, page);
+    public PageResult<TestRunOverview> execute(TestRunStatus status, String search, PageRequest page) {
+        return queries.list(status, Text.optional(search, "q", 120), page);
     }
 }

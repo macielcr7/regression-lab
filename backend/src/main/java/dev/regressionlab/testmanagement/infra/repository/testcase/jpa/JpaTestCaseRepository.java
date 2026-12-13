@@ -49,18 +49,25 @@ public class JpaTestCaseRepository implements TestCaseRepository, TestCaseQuerie
 
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public PageResult<TestCase> list(TestCaseStatus status, PageRequest page) {
-        long count = entityManager.createQuery("""
-                select count(c) from TestCaseJpaEntity c where c.status = :status
-                """, Long.class).setParameter("status", status).getSingleResult();
-        List<TestCase> cases = entityManager.createQuery("""
-                select c from TestCaseJpaEntity c where c.status = :status order by c.createdAt desc, c.id desc
-                """, TestCaseJpaEntity.class)
-                .setParameter("status", status)
-                .setFirstResult(page.offset())
-                .setMaxResults(page.size())
+    public PageResult<TestCase> list(TestCaseStatus status, String search, PageRequest page) {
+        String from = " from TestCaseJpaEntity c where c.status = :status";
+        if (search != null) {
+            from += """
+                     and (locate(lower(:search), lower(c.title)) > 0
+                       or locate(lower(:search), lower(c.automationClassName)) > 0
+                       or locate(lower(:search), lower(c.automationTestName)) > 0)
+                    """;
+        }
+        var count = entityManager.createQuery("select count(c)" + from, Long.class).setParameter("status", status);
+        var rows = entityManager.createQuery("select c" + from + " order by c.createdAt desc, c.id desc",
+                TestCaseJpaEntity.class).setParameter("status", status);
+        if (search != null) {
+            count.setParameter("search", search);
+            rows.setParameter("search", search);
+        }
+        List<TestCase> cases = rows.setFirstResult(page.offset()).setMaxResults(page.size())
                 .getResultList().stream().map(TestCaseJpaEntity::toDomain).toList();
-        return new PageResult<>(cases, page, count);
+        return new PageResult<>(cases, page, count.getSingleResult());
     }
 
     @Override

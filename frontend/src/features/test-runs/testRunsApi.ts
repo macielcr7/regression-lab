@@ -32,13 +32,14 @@ export type TestRunAttempt = ResultInput & {
   recordedAt: string
   origin: 'MIGRATED' | 'RECORDED' | 'IMPORTED'
   importId?: string
+  buildUrl?: string
 }
 
 const path = '/test-runs'
 
 export const testRunsApi = {
-  list: (status: RunStatus | undefined, page: number, signal?: AbortSignal) =>
-    api<Page<RunOverview>>(path + pageQuery(status, page), { signal }),
+  list: (status: RunStatus | undefined, page: number, signal?: AbortSignal, search?: string, size?: number) =>
+    api<Page<RunOverview>>(path + pageQuery(status, page, search, size), { signal }),
   get: (runId: string, signal?: AbortSignal) => api<TestRun>(path + '/' + runId, { signal }),
   open: (version: string, caseIds: string[], key: string) =>
     api<TestRun>(path, { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ version, caseIds }) }),

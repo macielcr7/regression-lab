@@ -17,7 +17,7 @@ test('preserva a referência atual ao reaplicar um rascunho e permite removê-la
   await page.goto('/test-cases/' + id + '/edit')
   await expect(page.getByLabel('Classe')).toHaveValue('CheckoutTest')
   await expect(page.getByLabel('Nome do teste')).toHaveValue('appliesValidCoupon')
-  await page.getByLabel('Título').fill(title + ' alterado')
+  await page.getByLabel('Título', { exact: true }).fill(title + ' alterado')
   const concurrent = await request.put('/api/v1/test-cases/' + id, {
     headers: { 'If-Match': created.headers().etag }, data: { ...original, automationRef: latestRef },
   })

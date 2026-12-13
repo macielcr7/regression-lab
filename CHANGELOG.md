@@ -1,5 +1,12 @@
 # Notas da versão
 
+## v0.4.0
+
+- Comparação por caso entre duas rodadas, com regressões, recuperações, alterações de escopo e acesso direto às tentativas. A impressão respeita o filtro do relatório.
+- Painel com a taxa de aprovação por versão, distribuição de resultados e tema escuro. Novas instalações de demonstração incluem oito rodadas de exemplo.
+- Busca por versão, título e referência da automação. A criação de rodada permite revisar a seleção feita em páginas e buscas diferentes.
+- API de comparação, resumo calculado apenas para as rodadas da página e link de build na consulta de tentativas automatizadas. O esquema do banco permanece compatível com a v0.3.0.
+
 ## v0.3.0
 
 - Importação assíncrona de JUnit XML por rodada, com acompanhamento do envio, filtro de resultados e referência opcional de build.

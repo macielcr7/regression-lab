@@ -69,7 +69,7 @@ export function ImportDetailPage() {
   const item = state.data
   return <>
     {back}
-    <PageHeading title="Detalhe da importação" description={item.fileName} />
+    <PageHeading title="Detalhe da importação" />
     {pollError && <ErrorNotice retry={() => { setPollError(false); retry() }}>Não foi possível atualizar o estado. A consulta será repetida.</ErrorNotice>}
     <section className="panel import-detail" aria-label="Estado da importação">
       <div className="section-heading"><h2>{item.fileName}</h2><div role="status" aria-live="polite"><ImportBadge status={item.status} /></div></div>

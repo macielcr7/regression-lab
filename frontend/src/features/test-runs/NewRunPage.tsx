@@ -1,12 +1,13 @@
-import { ArrowRight, ClipboardList } from 'lucide-react'
+import { ArrowRight, ClipboardList, X } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { testCasesApi } from '../test-cases/testCasesApi'
 import type { TestCase } from '../test-cases/testCasesApi'
 import { ApiError, fieldValidationMessage, getErrorMessage } from '../../shared/api'
-import { BackLink, Empty, ErrorNotice, FieldError, Loading, PageHeading, Pagination } from '../../shared/components'
+import { BackLink, Empty, ErrorNotice, FieldError, Loading, PageHeading, Pagination, SearchField } from '../../shared/components'
 import { isRequiredText } from '../../shared/format'
+import { useDebouncedSearch } from '../../shared/useDebouncedSearch'
 import { useResource } from '../../shared/useResource'
 import { useWriteKey } from '../../shared/useWriteKey'
 import { testRunsApi } from './testRunsApi'
@@ -15,11 +16,13 @@ export function NewRunPage() {
   const navigate = useNavigate()
   const [version, setVersion] = useState('')
   const [page, setPage] = useState(0)
+  const [searchText, setSearchText] = useState('')
+  const query = useDebouncedSearch(searchText)
   const [selection, setSelection] = useState<TestCase[]>([])
   const [fields, setFields] = useState<{ version?: string; caseIds?: string }>({})
   const [notice, setNotice] = useState<string>()
   const [saving, setSaving] = useState(false)
-  const load = useCallback((signal: AbortSignal) => testCasesApi.list('ACTIVE', page, signal), [page])
+  const load = useCallback((signal: AbortSignal) => testCasesApi.list('ACTIVE', page, signal, query), [page, query])
   const { state, retry } = useResource(load)
   const writeKey = useWriteKey()
 
@@ -86,21 +89,39 @@ export function NewRunPage() {
             aria-invalid={!!fields.version} aria-describedby={fields.version ? 'version-error' : undefined} disabled={saving} />
           <FieldError id="version-error" message={fields.version} />
         </section>
-        <fieldset className="panel form-panel selection" aria-describedby={fields.caseIds ? 'selection-error' : undefined}>
+        <fieldset className="panel form-panel selection" disabled={saving} aria-describedby={fields.caseIds ? 'selection-error' : undefined}>
           <legend className="sr-only">Casos de teste</legend>
           <div className="section-heading">
             <h2><ClipboardList size={19} aria-hidden="true" />Casos de teste</h2>
             <span className="badge accent" aria-live="polite">{selection.length} {selection.length === 1 ? 'selecionado' : 'selecionados'}</span>
           </div>
           <FieldError id="selection-error" message={fields.caseIds} />
+          {selection.length > 0 && (
+            <details className="selection-review">
+              <summary>Revisar seleção</summary>
+              <ol aria-label="Ordem dos casos selecionados">
+                {selection.map((testCase, index) => (
+                  <li key={testCase.id}>
+                    <span>{index + 1}. {testCase.title}</span>
+                    <button type="button" className="tool-button" aria-label={'Remover da seleção ' + testCase.title}
+                      onClick={() => toggle(testCase)}><X size={16} aria-hidden="true" /></button>
+                  </li>
+                ))}
+              </ol>
+            </details>
+          )}
+          <SearchField label="Buscar título ou automação" value={searchText} onChange={(value) => {
+            setSearchText(value)
+            setPage(0)
+          }} />
           {selection.length === 50 && <p className="muted">Limite de 50 casos selecionados.</p>}
           {state.status === 'loading' && <Loading />}
           {state.status === 'error' && <ErrorNotice retry={retry}>{getErrorMessage(state.error, 'Não foi possível carregar os casos.')}</ErrorNotice>}
           {state.status === 'ready' && (
             <>
               {state.data.items.length === 0 ? (
-                <Empty title="Nenhum caso ativo nesta página">
-                  {state.data.page === 0 && <Link to="/test-cases/new">Cadastrar um caso</Link>}
+                <Empty title={query ? 'Nenhum caso encontrado' : 'Nenhum caso ativo nesta página'}>
+                  {!query && state.data.page === 0 && <Link to="/test-cases/new">Cadastrar um caso</Link>}
                 </Empty>
               ) : (
                 <ul className="select-list">
@@ -110,8 +131,11 @@ export function NewRunPage() {
                       <li key={testCase.id}>
                         <label className="check-option">
                           <input type="checkbox" checked={checked} onChange={() => toggle(testCase)}
-                            disabled={saving || (!checked && selection.length >= 50)} />
-                          <span><strong>{testCase.title}</strong><small>{testCase.steps.length} {testCase.steps.length === 1 ? 'passo' : 'passos'}</small></span>
+                            disabled={!checked && selection.length >= 50} />
+                          <span><strong>{testCase.title}</strong><small>
+                            {testCase.steps.length} {testCase.steps.length === 1 ? 'passo' : 'passos'}
+                            {testCase.automationRef && ' · ' + testCase.automationRef.className + '.' + testCase.automationRef.testName}
+                          </small></span>
                         </label>
                       </li>
                     )

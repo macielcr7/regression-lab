@@ -19,17 +19,17 @@ test('mantém o rascunho de um caso desatualizado até a reaplicação explícit
   const saved = data.title + ' com ajuste remoto'
 
   await Promise.all([page.goto(editUrl), other.goto(editUrl)])
-  await page.getByLabel('Título').fill(draft)
-  await other.getByLabel('Título').fill(saved)
+  await page.getByLabel('Título', { exact: true }).fill(draft)
+  await other.getByLabel('Título', { exact: true }).fill(saved)
   await other.getByRole('button', { name: 'Salvar caso' }).click()
   await expect(other.getByRole('link', { name: new RegExp(saved) })).toBeVisible()
 
   await page.getByRole('button', { name: 'Salvar caso' }).click()
   await expect(page.getByRole('alert')).toContainText('Outra alteração foi salva.')
-  await expect(page.getByLabel('Título')).toHaveValue(draft)
+  await expect(page.getByLabel('Título', { exact: true })).toHaveValue(draft)
   await page.getByRole('button', { name: 'Consultar versão atual' }).click()
   await expect(page.getByRole('region', { name: 'Revisão do caso' })).toContainText(saved)
-  await expect(page.getByLabel('Título')).toHaveValue(draft)
+  await expect(page.getByLabel('Título', { exact: true })).toHaveValue(draft)
   await page.getByRole('button', { name: 'Reaplicar alteração' }).click()
   await expect(page.getByRole('link', { name: new RegExp(draft) })).toBeVisible()
   expect(await (await request.get('/api/v1/test-cases/' + data.id)).json()).toMatchObject({ title: draft })

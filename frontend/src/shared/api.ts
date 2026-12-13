@@ -68,8 +68,10 @@ export function fieldValidationMessage(error: unknown, field: string): string | 
     : undefined
 }
 
-export function pageQuery(status: string | undefined, page: number): string {
+export function pageQuery(status: string | undefined, page: number, search?: string, size?: number): string {
   const query = new URLSearchParams({ page: String(page) })
+  if (search) query.set('q', search)
+  if (size) query.set('size', String(size))
   if (status) {
     query.set('status', status)
   }

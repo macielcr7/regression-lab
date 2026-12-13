@@ -30,7 +30,7 @@ public class JpaTestRunRepository implements TestRunRepository, TestRunQueries {
                 sum(case when i.status = :failed then 1 else 0 end),
                 sum(case when i.status = :blocked then 1 else 0 end)
             )
-            from TestRunJpaEntity r join r.items i %s
+            from TestRunJpaEntity r join r.items i where r.id in :ids
             group by r.id, r.version, r.status, r.openedAt, r.closedAt
             order by r.openedAt desc, r.id desc
             """;
@@ -57,21 +57,45 @@ public class JpaTestRunRepository implements TestRunRepository, TestRunQueries {
 
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public PageResult<TestRunOverview> list(TestRunStatus status, PageRequest page) {
-        String filter = status == null ? "" : "where r.status = :status";
-        TypedQuery<Long> count = entityManager.createQuery("select count(r) from TestRunJpaEntity r " + filter, Long.class);
-        TypedQuery<TestRunRow> rows = entityManager.createQuery(ROW_QUERY.formatted(filter), TestRunRow.class)
+    public PageResult<TestRunOverview> list(TestRunStatus status, String search, PageRequest page) {
+        String from = " from TestRunJpaEntity r where 1 = 1"
+                + (status == null ? "" : " and r.status = :status")
+                + (search == null ? "" : " and locate(lower(:search), lower(r.version)) > 0");
+        TypedQuery<Long> count = entityManager.createQuery("select count(r)" + from, Long.class);
+        TypedQuery<UUID> ids = entityManager.createQuery(
+                "select r.id" + from + " order by r.openedAt desc, r.id desc", UUID.class);
+        if (status != null) {
+            count.setParameter("status", status);
+            ids.setParameter("status", status);
+        }
+        if (search != null) {
+            count.setParameter("search", search);
+            ids.setParameter("search", search);
+        }
+        // Bound the item aggregation to this page, using the same snapshot as the count.
+        long total = count.getSingleResult();
+        if (page.offset() >= total) {
+            return new PageResult<>(List.of(), page, total);
+        }
+        List<UUID> pageIds = ids.setFirstResult(page.offset()).setMaxResults(page.size()).getResultList();
+        List<TestRunOverview> runs = entityManager.createQuery(ROW_QUERY, TestRunRow.class)
+                .setParameter("ids", pageIds)
                 .setParameter("pending", ExecutionStatus.PENDING)
                 .setParameter("passed", ExecutionStatus.PASSED)
                 .setParameter("failed", ExecutionStatus.FAILED)
-                .setParameter("blocked", ExecutionStatus.BLOCKED);
-        if (status != null) {
-            count.setParameter("status", status);
-            rows.setParameter("status", status);
-        }
-        List<TestRunOverview> runs = rows.setFirstResult(page.offset()).setMaxResults(page.size())
+                .setParameter("blocked", ExecutionStatus.BLOCKED)
                 .getResultList().stream().map(TestRunRow::toOverview).toList();
-        return new PageResult<>(runs, page, count.getSingleResult());
+        return new PageResult<>(runs, page, total);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TestRun> findForComparison(UUID baselineId, UUID currentId) {
+        return entityManager.createQuery("""
+                select r from TestRunJpaEntity r join fetch r.items where r.id in :ids
+                """, TestRunJpaEntity.class)
+                .setParameter("ids", List.of(baselineId, currentId))
+                .getResultList().stream().map(TestRunJpaEntity::toDomain).toList();
     }
 
     @Override
