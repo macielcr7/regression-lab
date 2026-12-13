@@ -15,6 +15,7 @@ import dev.regressionlab.testmanagement.application.usecase.testcase.GetTestCase
 import dev.regressionlab.testmanagement.application.usecase.testcase.ListTestCasesUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testcase.UpdateTestCaseUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testrun.CloseTestRunUseCase;
+import dev.regressionlab.testmanagement.application.usecase.testrun.CompareTestRunsUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testrun.GetTestRunUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testrun.ListTestRunAttemptsUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testrun.ListTestRunsUseCase;
@@ -94,6 +95,11 @@ class TestManagementConfiguration {
     @Bean
     ListTestRunsUseCase listTestRuns(TestRunQueries queries) {
         return new ListTestRunsUseCase(queries);
+    }
+
+    @Bean
+    CompareTestRunsUseCase compareTestRuns(TestRunQueries queries) {
+        return new CompareTestRunsUseCase(queries);
     }
 
     @Bean

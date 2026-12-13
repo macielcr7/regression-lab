@@ -2,6 +2,7 @@ package dev.regressionlab.testmanagement.infra.api.controller.testrun;
 
 import dev.regressionlab.testmanagement.application.port.IdempotencyStore;
 import dev.regressionlab.testmanagement.application.usecase.testrun.CloseTestRunUseCase;
+import dev.regressionlab.testmanagement.application.usecase.testrun.CompareTestRunsUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testrun.GetTestRunUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testrun.ListTestRunAttemptsUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testrun.ListTestRunsUseCase;
@@ -36,28 +37,38 @@ class TestRunController {
     private final RecordTestResultUseCase record;
     private final ListTestRunAttemptsUseCase attempts;
     private final CloseTestRunUseCase close;
+    private final CompareTestRunsUseCase compare;
 
     TestRunController(ListTestRunsUseCase list, GetTestRunUseCase get, OpenTestRunUseCase open,
-                      RecordTestResultUseCase record, CloseTestRunUseCase close, ListTestRunAttemptsUseCase attempts) {
+                      RecordTestResultUseCase record, CloseTestRunUseCase close, ListTestRunAttemptsUseCase attempts,
+                      CompareTestRunsUseCase compare) {
         this.list = list;
         this.get = get;
         this.open = open;
         this.record = record;
         this.close = close;
         this.attempts = attempts;
+        this.compare = compare;
     }
 
     @GetMapping
     PageResponse<TestRunListItemResponse> list(@RequestParam(required = false) String status,
+                                               @RequestParam(required = false) String q,
                                                @RequestParam(required = false) String page,
                                                @RequestParam(required = false) String size) {
         TestRunStatus filter = status == null ? null : RequestValues.enumeration(status, TestRunStatus.class, "status");
-        return PageResponse.from(list.execute(filter, RequestValues.page(page, size)), TestRunListItemResponse::from);
+        return PageResponse.from(list.execute(filter, q, RequestValues.page(page, size)), TestRunListItemResponse::from);
     }
 
     @GetMapping("/{runId}")
     TestRunResponse get(@PathVariable String runId) {
         return TestRunResponse.from(get.execute(RequestValues.uuid(runId, "runId")));
+    }
+
+    @GetMapping("/{runId}/comparison")
+    TestRunComparisonResponse compare(@PathVariable String runId, @RequestParam(required = false) String baselineId) {
+        return TestRunComparisonResponse.from(compare.execute(RequestValues.uuid(baselineId, "baselineId"),
+                RequestValues.uuid(runId, "runId")));
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)

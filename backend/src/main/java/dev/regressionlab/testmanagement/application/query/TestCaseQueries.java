@@ -6,7 +6,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface TestCaseQueries {
-    PageResult<TestCase> list(TestCaseStatus status, PageRequest page);
+    PageResult<TestCase> list(TestCaseStatus status, String search, PageRequest page);
 
     Optional<TestCase> findById(UUID id);
 }

@@ -523,6 +523,7 @@ class RegressionLabApiIT {
         history(runId, secondItem).andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.items[0].origin").value("IMPORTED"))
                 .andExpect(jsonPath("$.items[0].importId").value(job.toString()))
+                .andExpect(jsonPath("$.items[0].buildUrl").value("https://example.com/42"))
                 .andExpect(jsonPath("$.items[0].status").value("FAILED"));
         history(runId, firstItem).andExpect(jsonPath("$.items[0].note").value("Manual result"));
         assertThat(jdbc.queryForObject("select report_xml is null from test_run_imports where id = ?",
@@ -731,6 +732,74 @@ class RegressionLabApiIT {
         checked(get(importPath(run) + "/" + job)).andExpect(jsonPath("$.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.processingAttempts").value(2))
                 .andExpect(jsonPath("$.totals.applied").value(1));
+    }
+
+    @Test
+    void comparesHistoricalSnapshotsAndLatestResultsEvenWhenLabelsRepeat() throws Exception {
+        UUID first = createCase("First");
+        UUID second = createCase("Changed");
+        UUID removed = createCase("Same title");
+        JsonNode base = body(open("rc", List.of(first, second, removed)));
+        UUID baselineId = id(base);
+        record(baselineId, id(base.path("items").get(0)), "PASSED", "").andExpect(status().isOk());
+        update(second, "New title", caseTag(second)).andExpect(status().isOk());
+        UUID added = createCase("Same title");
+        JsonNode current = body(open("rc", List.of(second, first, added)));
+        UUID currentId = id(current);
+        UUID itemId = id(current.path("items").get(1));
+        record(currentId, itemId, "PASSED", "").andExpect(status().isOk());
+        record(currentId, itemId, "FAILED", "Latest").andExpect(status().isOk());
+        archive(first, caseTag(first)).andExpect(status().isOk());
+
+        checked(get(RUNS + "/" + currentId + "/comparison").param("baselineId", baselineId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.baseline.id").value(baselineId.toString()))
+                .andExpect(jsonPath("$.current.id").value(currentId.toString()))
+                .andExpect(jsonPath("$.entries.length()").value(4))
+                .andExpect(jsonPath("$.entries[0].change").value("MODIFIED"))
+                .andExpect(jsonPath("$.entries[0].changedFields[0]").value("TITLE"))
+                .andExpect(jsonPath("$.entries[0].baseline.title").value("Changed"))
+                .andExpect(jsonPath("$.entries[1].change").value("REGRESSION"))
+                .andExpect(jsonPath("$.entries[1].changedFields").isEmpty())
+                .andExpect(jsonPath("$.entries[1].current.attemptCount").value(2))
+                .andExpect(jsonPath("$.entries[1].current.note").value("Latest"))
+                .andExpect(jsonPath("$.entries[2].change").value("ADDED"))
+                .andExpect(jsonPath("$.entries[2].baseline").value((Object) null))
+                .andExpect(jsonPath("$.entries[3].change").value("REMOVED"))
+                .andExpect(jsonPath("$.entries[3].current").value((Object) null));
+    }
+
+    @Test
+    void rejectsInvalidAndMissingComparisonRuns() throws Exception {
+        UUID run = id(body(open("v1", List.of(createCase("First")))));
+        String path = RUNS + "/" + run + "/comparison";
+        assertValidation(checked(get(path)));
+        assertValidation(checked(get(path).param("baselineId", "not-a-uuid")));
+        assertValidation(checked(get(path).param("baselineId", run.toString())));
+        checked(get(path).param("baselineId", UNKNOWN.toString())).andExpect(status().isNotFound());
+        checked(get(RUNS + "/" + UNKNOWN + "/comparison").param("baselineId", run.toString()))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void searchesBeforePaginationAndTreatsWildcardCharactersLiterally() throws Exception {
+        UUID first = createLinkedCase("Coupon 10%", "rejectsExpiredCoupon");
+        UUID another = createCase("Coupon 100");
+        UUID older = id(body(open("RC_1", List.of(first, another))));
+        open("rc_2", List.of(first));
+        open("rcA3", List.of(another));
+        checked(get(RUNS).param("q", " Rc_ ").param("size", "1").param("page", "1").param("status", "OPEN"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.items[0].id").value(older.toString()))
+                .andExpect(jsonPath("$.items[0].summary.total").value(2));
+        checked(get(CASES).param("q", "10%")).andExpect(jsonPath("$.totalElements").value(1));
+        checked(get(CASES).param("q", "EXPIRED")).andExpect(jsonPath("$.items[0].id").value(first.toString()));
+        archive(first, caseTag(first));
+        checked(get(CASES).param("q", "CheckoutTest")).andExpect(jsonPath("$.totalElements").value(0));
+        checked(get(CASES).param("q", "checkout").param("status", "ARCHIVED"))
+                .andExpect(jsonPath("$.totalElements").value(1));
+        assertValidation(checked(get(CASES).param("q", "a".repeat(121))));
+        assertValidation(checked(get(RUNS).param("q", "a".repeat(121))));
     }
 
     private ImportEvent processingEvent(UUID job, int attempt) {

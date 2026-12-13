@@ -47,11 +47,12 @@ class TestCaseController {
 
     @GetMapping
     PageResponse<TestCaseResponse> list(@RequestParam(required = false) String status,
+                                        @RequestParam(required = false) String q,
                                         @RequestParam(required = false) String page,
                                         @RequestParam(required = false) String size) {
         TestCaseStatus filter = status == null ? TestCaseStatus.ACTIVE
                 : RequestValues.enumeration(status, TestCaseStatus.class, "status");
-        return PageResponse.from(list.execute(filter, RequestValues.page(page, size)), TestCaseResponse::from);
+        return PageResponse.from(list.execute(filter, q, RequestValues.page(page, size)), TestCaseResponse::from);
     }
 
     @GetMapping("/{caseId}")

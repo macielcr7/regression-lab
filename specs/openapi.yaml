@@ -1,9 +1,8 @@
 openapi: 3.1.0
 info:
   title: Regression Lab API
-  version: 0.3.0
-  description: Contrato da edição local do Regression Lab v0.3. A proposta acrescenta
-    importação assíncrona de relatórios JUnit, consulta de conciliação e referência de automação.
+  version: 0.4.0
+  description: Catálogo, histórico de execuções, importação assíncrona de relatórios JUnit e comparação de rodadas.
 servers:
   - url: http://localhost:3000
     description: Instalação local pelo Docker Compose.
@@ -22,8 +21,9 @@ paths:
         - Casos de teste
       operationId: listTestCases
       summary: Listar casos de teste
-      description: Ordenação decrescente por createdAt e id. Páginas além do total retornam uma lista vazia.
+      description: Busca no título, na classe e no nome do teste automatizado. Ordenação decrescente por createdAt e id.
       parameters:
+        - $ref: '#/components/parameters/Search'
         - name: status
           in: query
           schema:
@@ -167,11 +167,9 @@ paths:
         - Rodadas
       operationId: listTestRuns
       summary: Listar rodadas e seus totais
-      description: 'Sem filtro, lista abertas e encerradas. Ordenação decrescente por openedAt e id. Páginas além
-        do total retornam uma lista vazia.
-
-        '
+      description: Busca pela versão antes da paginação. Ordenação decrescente por openedAt e id.
       parameters:
+        - $ref: '#/components/parameters/Search'
         - name: status
           in: query
           schema:
@@ -258,6 +256,36 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/TestRunDetail'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/TestRunNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/test-runs/{runId}/comparison:
+    get:
+      tags: [Rodadas]
+      operationId: compareTestRuns
+      summary: Comparar duas rodadas pelo identificador do caso
+      description: >
+        Considera o resultado mais recente de cada caso. A ordem segue a rodada atual e depois os
+        casos exclusivos da base. Mudanças no conteúdo ou no vínculo de automação têm precedência
+        sobre a comparação de resultados. Um caso bloqueado ou pendente em qualquer lado é inconclusivo.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - name: baselineId
+          in: query
+          required: true
+          description: Identificador de uma rodada de referência diferente da atual.
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: Resultados observados na mesma leitura do banco.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestRunComparison'
         '400':
           $ref: '#/components/responses/ValidationError'
         '404':
@@ -536,6 +564,13 @@ paths:
           $ref: '#/components/responses/InternalError'
 components:
   parameters:
+    Search:
+      name: q
+      in: query
+      description: Trecho literal, sem distinção de maiúsculas. Espaços externos são ignorados.
+      schema:
+        type: string
+        maxLength: 120
     Page:
       name: page
       in: query
@@ -1006,6 +1041,68 @@ components:
               maxItems: 50
               items:
                 $ref: '#/components/schemas/TestRunItem'
+    ComparedRun:
+      type: object
+      required: [id, version, status, openedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        version:
+          $ref: '#/components/schemas/VersionLabel'
+        status:
+          $ref: '#/components/schemas/TestRunStatus'
+        openedAt:
+          $ref: '#/components/schemas/Timestamp'
+    ComparedItem:
+      type: [object, 'null']
+      description: Nulo quando o caso está ausente desta rodada.
+      required: [itemId, title, status, attemptCount, note]
+      properties:
+        itemId:
+          $ref: '#/components/schemas/Id'
+        title:
+          $ref: '#/components/schemas/TestCaseTitle'
+        status:
+          $ref: '#/components/schemas/ExecutionStatus'
+        attemptCount:
+          type: integer
+          minimum: 0
+        note:
+          $ref: '#/components/schemas/ResultNote'
+    TestRunComparison:
+      type: object
+      required: [baseline, current, entries]
+      properties:
+        baseline:
+          $ref: '#/components/schemas/ComparedRun'
+        current:
+          $ref: '#/components/schemas/ComparedRun'
+        entries:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            required: [caseId, change, changedFields, baseline, current]
+            properties:
+              caseId:
+                $ref: '#/components/schemas/Id'
+              change:
+                type: string
+                enum: [REGRESSION, RECOVERED, STILL_FAILING, STABLE, INCONCLUSIVE, MODIFIED, ADDED, REMOVED]
+                description: REGRESSION indica aprovação seguida de reprovação e RECOVERED indica o inverso.
+              changedFields:
+                type: array
+                description: Campos diferentes nas cópias do caso. A lista fica vazia quando a classificação difere de MODIFIED.
+                uniqueItems: true
+                maxItems: 4
+                items:
+                  type: string
+                  enum: [TITLE, STEPS, EXPECTED_RESULT, AUTOMATION_REF]
+              baseline:
+                $ref: '#/components/schemas/ComparedItem'
+              current:
+                $ref: '#/components/schemas/ComparedItem'
     PageMetadata:
       type: object
       required:
@@ -1183,6 +1280,9 @@ components:
         importId:
           $ref: '#/components/schemas/Id'
           description: ID da importação, presente nas tentativas com origem IMPORTED.
+        buildUrl:
+          $ref: '#/components/schemas/BuildUrl'
+          description: Link opcional do build da importação de origem.
     TestRunAttemptPage:
       allOf:
         - $ref: '#/components/schemas/PageMetadata'
