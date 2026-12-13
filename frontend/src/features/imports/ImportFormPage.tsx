@@ -1,3 +1,4 @@
+import { FileCheck2, UploadCloud } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -43,7 +44,8 @@ function UploadForm({ runId, version }: { runId: string; version: string }) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
-    const fileError = !file ? 'Selecione um arquivo JUnit XML.' : file.size > 5 * 1024 * 1024
+    const fileError = !file ? 'Selecione um arquivo JUnit XML.' : file.size === 0
+      ? 'O arquivo selecionado está vazio.' : file.size > 5 * 1024 * 1024
       ? 'O arquivo deve ter no máximo 5 MiB.' : undefined
     const urlError = buildUrl && !isDefectUrl(buildUrl) ? 'Informe um endereço HTTP ou HTTPS válido.' : undefined
     setErrors({ file: fileError, buildUrl: urlError })
@@ -76,13 +78,24 @@ function UploadForm({ runId, version }: { runId: string; version: string }) {
       {notice && <ErrorNotice>{notice}</ErrorNotice>}
       <section className="panel form-panel">
         <label htmlFor="import-file">Arquivo JUnit XML</label>
-        <input ref={fileInput} id="import-file" type="file" accept=".xml,application/xml,text/xml" disabled={busy} autoFocus
-          aria-required aria-invalid={!!errors.file} aria-describedby={'import-file-hint' + (errors.file ? ' import-file-error' : '')}
-          onChange={(event) => { writeKey.reset(); setFile(event.target.files?.[0] ?? null); setErrors((current) => ({ ...current, file: undefined })); setNotice(undefined) }} />
-        <p id="import-file-hint" className="muted">Selecione um arquivo XML de até 5 MiB.</p>
+        <div className="file-drop">
+          <input ref={fileInput} id="import-file" type="file" accept=".xml,application/xml,text/xml" disabled={busy} autoFocus
+            aria-required aria-invalid={!!errors.file} aria-describedby={'import-file-hint' + (errors.file ? ' import-file-error' : '')}
+            onChange={(event) => {
+              writeKey.reset()
+              setFile(event.target.files?.[0] ?? null)
+              setErrors((current) => ({ ...current, file: undefined }))
+              setNotice(undefined)
+            }} />
+          {file ? <FileCheck2 size={28} aria-hidden="true" /> : <UploadCloud size={28} aria-hidden="true" />}
+          <strong>{file ? file.name : 'Selecione ou arraste um arquivo aqui'}</strong>
+          <span id="import-file-hint" className="muted">
+            {file ? Math.ceil(file.size / 1024) + ' KiB · Clique para trocar o arquivo' : 'JUnit XML de até 5 MiB'}
+          </span>
+        </div>
         <FieldError id="import-file-error" message={errors.file} />
         <label htmlFor="import-build">Link do build <span className="muted">(opcional)</span></label>
-        <input ref={urlInput} id="import-build" type="url" value={buildUrl} disabled={busy}
+        <input ref={urlInput} id="import-build" type="url" value={buildUrl} disabled={busy} placeholder="https://example.com/builds/42"
           aria-invalid={!!errors.buildUrl} aria-describedby={errors.buildUrl ? 'import-build-error' : undefined}
           onChange={(event) => { writeKey.reset(); setBuildUrl(event.target.value); setErrors((current) => ({ ...current, buildUrl: undefined })); setNotice(undefined) }} />
         <FieldError id="import-build-error" message={errors.buildUrl} />

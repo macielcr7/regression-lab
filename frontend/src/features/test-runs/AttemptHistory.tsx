@@ -4,7 +4,7 @@ import { getErrorMessage } from '../../shared/api'
 import { Empty, ErrorNotice, Loading, Pagination } from '../../shared/components'
 import { formatDate, isDefectUrl } from '../../shared/format'
 import { useResource } from '../../shared/useResource'
-import { importsApi, importUrl } from '../imports/importsApi'
+import { importUrl } from '../imports/importsApi'
 import { ResultBadge } from './RunIndicators'
 import { testRunsApi } from './testRunsApi'
 
@@ -48,7 +48,8 @@ function HistoryPage({ runId, itemId }: { runId: string; itemId: string }) {
             {attempt.defectUrl && <a href={attempt.defectUrl} target="_blank" rel="noopener noreferrer">Abrir referência de defeito</a>}
             {attempt.origin === 'IMPORTED' && attempt.importId && <div className="attempt-import-links">
               <Link to={importUrl(runId, attempt.importId)}>Ver importação</Link>
-              <ImportBuildLink runId={runId} importId={attempt.importId} />
+              {attempt.buildUrl && isDefectUrl(attempt.buildUrl) &&
+                <a href={attempt.buildUrl} target="_blank" rel="noopener noreferrer">Abrir build</a>}
             </div>}
           </li>
         ))}
@@ -56,12 +57,4 @@ function HistoryPage({ runId, itemId }: { runId: string; itemId: string }) {
       <Pagination page={page} totalPages={state.data.totalPages} onChange={setPage} />
     </>
   )
-}
-
-function ImportBuildLink({ runId, importId }: { runId: string; importId: string }) {
-  const load = useCallback((signal: AbortSignal) => importsApi.get(runId, importId, signal), [runId, importId])
-  const { state, retry } = useResource(load)
-  if (state.status === 'error') return <button type="button" className="text-button" onClick={retry}>Recarregar link do build</button>
-  if (state.status !== 'ready' || !state.data.buildUrl || !isDefectUrl(state.data.buildUrl)) return null
-  return <a href={state.data.buildUrl} target="_blank" rel="noopener noreferrer">Abrir build</a>
 }
