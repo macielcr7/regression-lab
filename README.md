@@ -6,6 +6,8 @@ O Regression Lab ajuda equipes de QA a responder **o que voltou a falhar nesta v
 
 ![Painel de rodadas com taxa de aprovação por versão, distribuição dos resultados e progresso das execuções](docs/design/rodadas.png)
 
+**v0.5 em desenvolvimento.** Consulte o [guia de acesso, observabilidade e carga](docs/v0.5/getting-started.md) e os [resultados das verificações locais](docs/v0.5/qa/verification.md). Para executar a versão publicada, use a [v0.4.0](https://github.com/macielcr7/regression-lab/releases/tag/v0.4.0).
+
 ## Executar a demonstração
 
 Com Git e Docker Compose disponíveis, execute os comandos no PowerShell ou no terminal de Linux ou macOS.
@@ -17,6 +19,14 @@ docker compose up -d --build --wait
 ```
 
 O Compose sobe web, API, worker, PostgreSQL e RabbitMQ. A API está no endereço da interface, sob `/api/v1`. A porta web pode ser definida com `REGRESSION_LAB_WEB_PORT`. Para parar a aplicação e manter os volumes locais, use `docker compose down`. [Abrir o Regression Lab](http://localhost:3000)
+
+### Avaliar uma versão
+
+Em **Nova rodada**, escolha uma referência encerrada. A prévia mostra taxa, bloqueios, regressões, pendências e importações ativas. Após resolver os casos, aguarde a conclusão dos uploads antes de encerrar. O parecer final preserva a política usada na abertura. **Ver regressões** leva à comparação filtrada.
+
+A política inicial exige 95% entre os resultados conclusivos e permite zero bloqueios e zero regressões. Uma rodada sem referência dispensa a comparação, e uma referência sem nenhum caso comparável reprova a regra. O encerramento continua disponível com parecer negativo. [Consultar o parecer pela API](docs/v0.5/api-changes.md)
+
+[Ver o parecer no desktop](docs/design/parecer-v05.png) · [Ver no celular](docs/design/parecer-v05-mobile.png)
 
 ### Comparar rodadas
 

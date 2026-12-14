@@ -1,3 +1,6 @@
+logging:
+  pattern:
+    level: "%5p traceId=%X{traceId:-} spanId=%X{spanId:-}"
 spring:
   application:
     name: regression-lab
@@ -27,13 +30,22 @@ spring:
 server:
   address: ${REGRESSION_LAB_BIND_ADDRESS:127.0.0.1}
   port: ${PORT:8080}
+  servlet:
+    session:
+      timeout: 30m
+      tracking-modes: cookie
+      cookie:
+        name: RL_SESSION
+        http-only: true
+        same-site: lax
+        secure: ${REGRESSION_LAB_SECURE_COOKIE:true}
   tomcat:
     max-swallow-size: 6MB
 management:
   endpoints:
     web:
       exposure:
-        include: health,metrics
+        include: health,metrics,prometheus
   endpoint:
     health:
       probes:
@@ -45,6 +57,8 @@ management:
     rabbit:
       enabled: false
 regression-lab:
+  access:
+    mode: ${REGRESSION_LAB_AUTH_MODE:DEMO}
   demo-enabled: ${REGRESSION_LAB_DEMO_ENABLED:false}
   import-messaging:
     poll-delay: ${REGRESSION_LAB_OUTBOX_POLL_DELAY:1s}

@@ -1,0 +1,24 @@
+services:
+  api:
+    environment:
+      REGRESSION_LAB_DEMO_ENABLED: "false"
+  web:
+    ports: !reset []
+  keycloak:
+    ports: !reset []
+  k6:
+    image: grafana/k6:1.6.1
+    profiles: [load]
+    cpus: 2
+    mem_limit: 2g
+    environment:
+      RL_SERVICE_SECRET: ${RL_SERVICE_SECRET:?required}
+      RL_QA_MARK: ${RL_QA_MARK:?Use node qa/load/run.mjs}
+      K6_NO_USAGE_REPORT: "true"
+    volumes:
+      - ./qa/load/scenarios.js:/suite/scenarios.js:ro
+      - ./specs/v0.3/examples/junit-checkout.xml:/suite/sample.xml:ro
+
+networks:
+  default:
+    internal: true

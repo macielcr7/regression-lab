@@ -3,9 +3,11 @@ package dev.regressionlab.testmanagement.infra.messaging.testrunimport;
 import com.rabbitmq.client.Channel;
 import dev.regressionlab.testmanagement.application.usecase.testrunimport.ProcessTestRunImportUseCase;
 import dev.regressionlab.testmanagement.domain.entity.testrunimport.ImportEvent;
+import dev.regressionlab.testmanagement.infra.telemetry.ImportTracing;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import io.opentelemetry.api.trace.SpanKind;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
@@ -22,13 +24,15 @@ public final class RabbitImportConsumer implements ChannelAwareMessageListener {
     private final ProcessTestRunImportUseCase process;
     private final ImportEnvelopeCodec codec;
     private final Duration recoveryDelay;
+    private final ImportTracing tracing;
     private final Timer waiting;
     private final Timer processing;
     private final Counter invalidEnvelopes;
     private final Counter recoveredDeliveries;
 
     public RabbitImportConsumer(ProcessTestRunImportUseCase process, ImportEnvelopeCodec codec, Duration recoveryDelay,
-                                MeterRegistry metrics) {
+                                MeterRegistry metrics, ImportTracing tracing) {
+        this.tracing = tracing;
         this.process = process;
         this.codec = codec;
         this.recoveryDelay = recoveryDelay;
@@ -49,9 +53,20 @@ public final class RabbitImportConsumer implements ChannelAwareMessageListener {
             return;
         }
 
-        if (message.getMessageProperties().getTimestamp() != null) {
-            waiting.record(Duration.between(event.availableAt(), Instant.now()));
+        var headers = message.getMessageProperties().getHeaders();
+        if (headers.get("x-sent-at") instanceof Long sent && sent > 0 && sent <= System.currentTimeMillis()) {
+            waiting.record(Duration.between(Instant.ofEpochMilli(sent), Instant.now()));
         }
+        String parent = headers.get("traceparent") instanceof String value && value.length() == 55 ? value : null;
+        try (var trace = tracing.start("imports.consume", SpanKind.CONSUMER, parent)) {
+            ImportTracing.correlate(event.importId(), event.id());
+            trace.span().setAttribute("processing.attempt", event.processingAttempt())
+                    .setAttribute("redelivered", Boolean.TRUE.equals(message.getMessageProperties().isRedelivered()));
+            consume(channel, deliveryTag, event);
+        }
+    }
+
+    private void consume(Channel channel, long deliveryTag, ImportEvent event) throws IOException, InterruptedException {
         long started = System.nanoTime();
         try {
             process.execute(event);

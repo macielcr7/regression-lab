@@ -1,0 +1,37 @@
+services:
+  api:
+    environment:
+      REGRESSION_LAB_AUTH_MODE: OIDC
+      REGRESSION_LAB_SECURE_COOKIE: "false"
+      RL_WEB_ORIGIN: http://127.0.0.1:${REGRESSION_LAB_WEB_PORT:-3000}
+      RL_OIDC_ISSUER: http://127.0.0.1:${RL_OIDC_PORT:-8180}/realms/lab
+      RL_OIDC_INTERNAL: http://keycloak:8080/realms/lab
+      RL_BROWSER_SECRET: ${RL_BROWSER_SECRET:?Run node ops/lab-env.mjs and use --env-file .env.local}
+      RL_SERVICE_CLIENTS: rl-ci,rl-reader
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.6.2
+    command: [start-dev, --import-realm]
+    environment:
+      KC_HOSTNAME: http://127.0.0.1:${RL_OIDC_PORT:-8180}
+      KC_HEALTH_ENABLED: "true"
+      KC_HTTP_ACCESS_LOG_ENABLED: "false"
+      RL_CALLBACK: http://127.0.0.1:${REGRESSION_LAB_WEB_PORT:-3000}/auth/callback
+      RL_BROWSER_SECRET: ${RL_BROWSER_SECRET:?required}
+      RL_SERVICE_SECRET: ${RL_SERVICE_SECRET:?required}
+      RL_READ_SECRET: ${RL_READ_SECRET:?required}
+      RL_VIEWER_PASSWORD: ${RL_VIEWER_PASSWORD:?required}
+      RL_TESTER_PASSWORD: ${RL_TESTER_PASSWORD:?required}
+      RL_ADMIN_PASSWORD: ${RL_ADMIN_PASSWORD:?required}
+      RL_GUEST_PASSWORD: ${RL_GUEST_PASSWORD:?required}
+    ports:
+      - "127.0.0.1:${RL_OIDC_PORT:-8180}:8080"
+    volumes:
+      - oidc-data:/opt/keycloak/data
+      - ./ops/identity/lab-realm.json:/opt/keycloak/data/import/lab-realm.json:ro
+    healthcheck:
+      test: [CMD-SHELL, "bash -ec 'exec 3<>/dev/tcp/127.0.0.1/9000; printf \"GET /health/ready HTTP/1.0\\r\\n\\r\\n\" >&3; grep -q \"200 OK\" <&3'"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+volumes:
+  oidc-data:

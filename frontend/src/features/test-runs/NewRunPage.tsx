@@ -1,3 +1,6 @@
+import { RunPicker } from '../comparison/RunPicker'
+import { PolicySummary } from '../quality-gates/PolicyPage'
+import { getPolicy } from '../quality-gates/qualityApi'
 import { ArrowRight, ClipboardList, X } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -14,6 +17,9 @@ import { testRunsApi } from './testRunsApi'
 
 export function NewRunPage() {
   const navigate = useNavigate()
+  const policy = useResource(getPolicy)
+  const [baseline, setBaseline] = useState<{ id: string; version: string }>()
+  const [choosing, setChoosing] = useState(false)
   const [version, setVersion] = useState('')
   const [page, setPage] = useState(0)
   const [searchText, setSearchText] = useState('')
@@ -36,7 +42,11 @@ export function NewRunPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (saving) return
+    if (saving || policy.state.status !== 'ready') return
+    if (policy.state.data.data.requireBaseline && !baseline) {
+      setNotice('Escolha uma rodada de referência.')
+      return
+    }
 
     const nextFields = {
       version: isRequiredText(version, 64) ? undefined : 'Informe uma versão de até 64 caracteres.',
@@ -48,9 +58,10 @@ export function NewRunPage() {
 
     setSaving(true)
     try {
-      const run = await testRunsApi.open(version, selection.map(({ id }) => id), writeKey.get())
+      const run = await testRunsApi.open(version, selection.map(({ id }) => id), writeKey.get(), baseline?.id)
       navigate('/runs/' + run.id)
     } catch (error) {
+      if (error instanceof ApiError && error.problem.code === 'GATE_BASELINE_REQUIRED') policy.retry()
       if (error instanceof ApiError && error.problem.code === 'TEST_CASE_UNAVAILABLE') {
         const unavailable = new Set(error.problem.unavailableCaseIds ?? [])
         const titles = selection.filter(({ id }) => unavailable.has(id)).map(({ title }) => title)
@@ -89,6 +100,28 @@ export function NewRunPage() {
             aria-invalid={!!fields.version} aria-describedby={fields.version ? 'version-error' : undefined} disabled={saving} />
           <FieldError id="version-error" message={fields.version} />
         </section>
+        <section className="panel form-panel gate-binding">
+          <h2>Política de qualidade</h2>
+          {policy.state.status === 'loading' && <Loading />}
+          {policy.state.status === 'error' && <ErrorNotice retry={policy.retry}>Não foi possível carregar a política.</ErrorNotice>}
+          {policy.state.status === 'ready' && <>
+            <PolicySummary policy={policy.state.data.data} />
+            {baseline && <strong>Referência · {baseline.version} · {baseline.id.slice(0, 8)}</strong>}
+            <div className="actions">
+              {baseline && !policy.state.data.data.requireBaseline && <button type="button" className="text-button" disabled={saving}
+                onClick={() => { setBaseline(undefined); writeKey.reset() }}>Limpar referência</button>}
+              <button type="button" disabled={saving} className="button secondary" onClick={() => setChoosing(true)}>
+                {baseline ? 'Trocar referência' : 'Escolher referência'}
+              </button>
+            </div>
+          </>}
+        </section>
+        {choosing && <RunPicker title="Rodada de referência" closedOnly excluded="" selected={baseline?.id}
+          onClose={() => setChoosing(false)} onSelect={(id, version) => {
+            setBaseline({ id, version })
+            writeKey.reset()
+            setChoosing(false)
+          }} />}
         <fieldset className="panel form-panel selection" disabled={saving} aria-describedby={fields.caseIds ? 'selection-error' : undefined}>
           <legend className="sr-only">Casos de teste</legend>
           <div className="section-heading">
@@ -148,7 +181,7 @@ export function NewRunPage() {
         </fieldset>
         <div className="actions">
           <Link to="/runs" className="button secondary">Cancelar</Link>
-          <button type="submit" className="button primary" disabled={saving}>
+          <button type="submit" className="button primary" disabled={saving || policy.state.status !== 'ready'}>
             {saving ? 'Abrindo…' : 'Abrir rodada'}<ArrowRight size={17} aria-hidden="true" />
           </button>
         </div>

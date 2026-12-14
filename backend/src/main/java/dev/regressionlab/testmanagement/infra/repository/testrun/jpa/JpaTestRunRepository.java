@@ -23,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class JpaTestRunRepository implements TestRunRepository, TestRunQueries {
     private static final String ROW_QUERY = """
             select new dev.regressionlab.testmanagement.infra.repository.testrun.jpa.TestRunRow(
-                r.id, r.version, r.status, r.openedAt, r.closedAt,
+                r.id, r.version, r.status, r.openedAt, r.closedAt, r.decision,
                 count(i.id),
                 sum(case when i.status = :pending then 1 else 0 end),
                 sum(case when i.status = :passed then 1 else 0 end),
@@ -31,7 +31,7 @@ public class JpaTestRunRepository implements TestRunRepository, TestRunQueries {
                 sum(case when i.status = :blocked then 1 else 0 end)
             )
             from TestRunJpaEntity r join r.items i where r.id in :ids
-            group by r.id, r.version, r.status, r.openedAt, r.closedAt
+            group by r.id, r.version, r.status, r.openedAt, r.closedAt, r.decision
             order by r.openedAt desc, r.id desc
             """;
 

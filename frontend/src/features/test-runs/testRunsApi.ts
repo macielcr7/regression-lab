@@ -1,3 +1,4 @@
+import type { Decision } from '../quality-gates/qualityApi'
 import { api, pageQuery } from '../../shared/api'
 import type { Page } from '../../shared/api'
 import type { CaseContent } from '../test-cases/testCasesApi'
@@ -9,6 +10,7 @@ export type RunSummary = { total: number; pending: number; passed: number; faile
 export type RunOverview = {
   id: string
   version: string
+  qualityGateDecision: Decision
   status: RunStatus
   openedAt: string
   closedAt: string | null
@@ -41,8 +43,8 @@ export const testRunsApi = {
   list: (status: RunStatus | undefined, page: number, signal?: AbortSignal, search?: string, size?: number) =>
     api<Page<RunOverview>>(path + pageQuery(status, page, search, size), { signal }),
   get: (runId: string, signal?: AbortSignal) => api<TestRun>(path + '/' + runId, { signal }),
-  open: (version: string, caseIds: string[], key: string) =>
-    api<TestRun>(path, { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ version, caseIds }) }),
+  open: (version: string, caseIds: string[], key: string, gateBaselineId?: string) =>
+    api<TestRun>(path, { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ version, caseIds, gateBaselineId }) }),
   record: (runId: string, itemId: string, content: ResultInput, etag: string, key: string) =>
     api<TestRun>(path + '/' + runId + '/items/' + itemId + '/result', {
       method: 'PUT', headers: { 'If-Match': etag, 'Idempotency-Key': key }, body: JSON.stringify(content),

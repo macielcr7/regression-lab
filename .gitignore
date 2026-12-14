@@ -4,6 +4,7 @@ frontend/dist/
 frontend/playwright-report/
 frontend/test-results/
 frontend/coverage/
+qa/load/results/
 .env
 .env.local
 .idea/

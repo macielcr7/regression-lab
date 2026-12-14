@@ -1,12 +1,21 @@
 openapi: 3.1.0
 info:
   title: Regression Lab API
-  version: 0.4.0
-  description: Catálogo, histórico de execuções, importação assíncrona de relatórios JUnit e comparação de rodadas.
+  version: 0.5.0-dev
+  description: >
+    A seção security representa o modo OIDC.
+    No modo DEMO local, as operações de negócio dispensam credenciais e CSRF.
+    A permissão READ aceita todos os perfis reconhecidos e o escopo de serviço rl.read.
+    EDIT_CATALOG é exclusiva de TESTER e ADMIN. EXECUTE_RUN aceita esses perfis ou
+    um serviço com rl.read e rl.execute. MANAGE_POLICY é exclusiva de ADMIN.
+    Não combinar cookie e token. Login e retorno OIDC são navegações da web, fora da API de negócio.
+    Os identificadores de correlação são gerados pela API e não conferem autorização.
 servers:
   - url: http://localhost:3000
     description: Instalação local pelo Docker Compose.
-security: []
+security:
+  - BrowserSession: []
+  - ServiceToken: []
 tags:
   - name: Casos de teste
     description: Criação, edição, consulta e arquivamento de casos.
@@ -14,12 +23,231 @@ tags:
     description: Abertura, execução e histórico de rodadas de teste.
   - name: Importações
     description: Envio de relatórios JUnit e acompanhamento de resultados.
+  - name: Acesso
+    description: Contexto da sessão e saída local.
+  - name: Qualidade
+    description: Política versionada e consulta da decisão.
 paths:
+  /api/v1/session:
+    get:
+      tags: [Acesso]
+      operationId: getSession
+      summary: Identificar o modo, a identidade atual e as ações disponíveis
+      description: >
+        Sem credenciais, responder com o modo e as capacidades anônimas. Em OIDC sem sessão elas ficam vazias.
+        Em DEMO a instalação concede as capacidades locais. Com credencial explícita inválida, responder 401.
+        Somente uma sessão autenticada de navegador recebe o cabeçalho CSRF.
+      security:
+        - {}
+        - BrowserSession: []
+        - ServiceToken: []
+      responses:
+        '200':
+          description: Contexto de acesso sem tokens do provedor.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                const: no-store
+            X-CSRF-Token:
+              description: Renovar após autenticar ou trocar sessão. Usar somente em gravações por cookie.
+              schema:
+                type: string
+                minLength: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessContext'
+              examples:
+                visitante:
+                  value:
+                    mode: OIDC
+                    authenticated: false
+                    role: null
+                    actorRef: null
+                    displayName: null
+                    permissions: []
+                leitor:
+                  value:
+                    mode: OIDC
+                    authenticated: true
+                    role: VIEWER
+                    actorRef: actor-qa-01
+                    displayName: Leitor de teste
+                    permissions: [READ]
+                livre:
+                  value:
+                    mode: DEMO
+                    authenticated: false
+                    role: null
+                    actorRef: null
+                    displayName: null
+                    permissions: [READ, EDIT_CATALOG, EXECUTE_RUN, MANAGE_POLICY]
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/session/logout:
+    post:
+      tags: [Acesso]
+      operationId: logoutSession
+      summary: Encerrar a sessão local do navegador
+      description: Em DEMO a operação não altera o estado. A saída local não encerra a sessão do provedor.
+      security:
+        - BrowserSession: []
+          CsrfToken: []
+      responses:
+        '204':
+          description: Sessão local encerrada ou modo livre.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
+  /api/v1/quality-gate-policy:
+    get:
+      tags: [Qualidade]
+      operationId: getQualityGatePolicy
+      summary: Consultar a revisão de política usada nas próximas aberturas
+      x-required-permission: READ
+      responses:
+        '200':
+          $ref: '#/components/responses/PolicyDetail'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+    put:
+      tags: [Qualidade]
+      operationId: updateQualityGatePolicy
+      summary: Substituir os limites para novas rodadas
+      description: Conteúdo igual na revisão atual mantém o ETag. Uma nova revisão não altera rodadas existentes.
+      x-required-permission: MANAGE_POLICY
+      security:
+        - BrowserSession: []
+          CsrfToken: []
+      parameters:
+        - in: header
+          name: If-Match
+          required: true
+          description: ETag da última leitura da política.
+          schema:
+            $ref: '#/components/schemas/StrongTag'
+          example: '"policy-1"'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PolicyInput'
+            example: {minPassPercent: 98, maxBlocked: 0, maxRegressions: 0, requireBaseline: true}
+      responses:
+        '200':
+          $ref: '#/components/responses/PolicyDetail'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
+        '409':
+          description: Para exigir referência, encerre primeiro uma rodada. Código GATE_BASELINE_UNAVAILABLE.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '412':
+          $ref: '#/components/responses/RevisionConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/test-runs/{runId}/quality-gate:
+    get:
+      tags: [Qualidade]
+      operationId: getTestRunQualityGate
+      summary: Consultar a prévia ou o parecer preservado no encerramento
+      description: A integração consumidora só libera uma rodada com fase FINAL e decisão PASSED.
+      x-required-permission: READ
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: Um parecer reprovado também é uma consulta bem-sucedida.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QualityGateReport'
+              examples:
+                cupom:
+                  summary: Atingiu a taxa mínima, mas houve uma regressão.
+                  value:
+                    runId: 33333333-3333-4333-8333-333333333333
+                    phase: FINAL
+                    decision: FAILED
+                    evaluatedAt: '2026-01-15T14:30:00Z'
+                    policy: {revision: 1, minPassPercent: 95, maxBlocked: 0, maxRegressions: 0, requireBaseline: false}
+                    baselineId: 55555555-5555-4555-8555-555555555555
+                    summary: {total: 20, passed: 19, failed: 1, blocked: 0, pending: 0}
+                    activeImports: 0
+                    comparableCount: 20
+                    regressionCaseIds: [22222222-2222-4222-8222-222222222222]
+                    rules:
+                      - {code: PENDING_ITEMS, status: PASSED, observed: 0, limit: 0, reason: null}
+                      - {code: ACTIVE_IMPORTS, status: PASSED, observed: 0, limit: 0, reason: null}
+                      - {code: PASS_RATE, status: PASSED, observed: 95, limit: 95, reason: null}
+                      - {code: BLOCKED, status: PASSED, observed: 0, limit: 0, reason: null}
+                      - {code: REGRESSIONS, status: FAILED, observed: 1, limit: 0, reason: ABOVE_LIMIT}
+                legado:
+                  value:
+                    runId: 66666666-6666-4666-8666-666666666666
+                    phase: LEGACY
+                    decision: NOT_EVALUATED
+                    evaluatedAt: null
+                    policy: null
+                    baselineId: null
+                    summary: {total: 2, passed: 1, failed: 1, pending: 0, blocked: 0}
+                    activeImports: null
+                    comparableCount: null
+                    regressionCaseIds: []
+                    rules: []
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
+        '404':
+          $ref: '#/components/responses/TestRunNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
   /api/v1/test-cases:
     get:
       tags:
         - Casos de teste
       operationId: listTestCases
+      x-required-permission: READ
       summary: Listar casos de teste
       description: Busca no título, na classe e no nome do teste automatizado. Ordenação decrescente por createdAt e id.
       parameters:
@@ -32,12 +260,21 @@ paths:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Size'
       responses:
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
         '200':
           description: Página de casos.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/TestCasePage'
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
         '400':
           $ref: '#/components/responses/ValidationError'
         '500':
@@ -46,6 +283,10 @@ paths:
       tags:
         - Casos de teste
       operationId: createTestCase
+      x-required-permission: EDIT_CATALOG
+      security:
+        - BrowserSession: []
+          CsrfToken: []
       summary: Criar um caso ativo
       requestBody:
         required: true
@@ -60,9 +301,15 @@ paths:
                 - Informe o cupom DEMO10 e aplique.
               expectedResult: O total é atualizado com 10% de desconto.
       responses:
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
         '201':
           description: Caso criado. Um reenvio confirmado devolve o mesmo ID e Location com a representação atual.
           headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
             Location:
               $ref: '#/components/headers/Location'
             Idempotency-Replayed:
@@ -92,8 +339,15 @@ paths:
       tags:
         - Casos de teste
       operationId: getTestCase
+      x-required-permission: READ
       summary: Consultar um caso ativo ou arquivado
       responses:
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
         '200':
           $ref: '#/components/responses/TestCaseDetail'
         '400':
@@ -106,6 +360,10 @@ paths:
       tags:
         - Casos de teste
       operationId: updateTestCase
+      x-required-permission: EDIT_CATALOG
+      security:
+        - BrowserSession: []
+          CsrfToken: []
       summary: Substituir o conteúdo de um caso ativo
       requestBody:
         required: true
@@ -114,6 +372,12 @@ paths:
             schema:
               $ref: '#/components/schemas/SaveTestCaseRequest'
       responses:
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
         '200':
           $ref: '#/components/responses/TestCaseDetail'
         '400':
@@ -126,6 +390,9 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
         '412':
           $ref: '#/components/responses/RevisionConflict'
         '415':
@@ -143,10 +410,20 @@ paths:
       tags:
         - Casos de teste
       operationId: archiveTestCase
+      x-required-permission: EDIT_CATALOG
+      security:
+        - BrowserSession: []
+          CsrfToken: []
       summary: Arquivar um caso
       description: Repetir o arquivamento com o ETag atual devolve o caso arquivado com a data original. Uma revisão
         antiga recebe 412.
       responses:
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
         '200':
           $ref: '#/components/responses/TestCaseDetail'
         '400':
@@ -166,6 +443,7 @@ paths:
       tags:
         - Rodadas
       operationId: listTestRuns
+      x-required-permission: READ
       summary: Listar rodadas e seus totais
       description: Busca pela versão antes da paginação. Ordenação decrescente por openedAt e id.
       parameters:
@@ -177,12 +455,21 @@ paths:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Size'
       responses:
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
         '200':
           description: Página de rodadas.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/TestRunPage'
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
         '400':
           $ref: '#/components/responses/ValidationError'
         '500':
@@ -191,6 +478,11 @@ paths:
       tags:
         - Rodadas
       operationId: openTestRun
+      x-required-permission: EXECUTE_RUN
+      security:
+        - BrowserSession: []
+          CsrfToken: []
+        - ServiceToken: []
       summary: Abrir uma rodada com casos ativos
       requestBody:
         required: true
@@ -204,10 +496,16 @@ paths:
                 - 11111111-1111-4111-8111-111111111111
                 - 22222222-2222-4222-8222-222222222222
       responses:
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
         '201':
           description: Rodada aberta e itens pendentes na ordem de seleção. Um reenvio confirmado devolve o mesmo
             ID e Location com a representação atual.
           headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
             Location:
               $ref: '#/components/headers/Location'
             Idempotency-Replayed:
@@ -221,12 +519,14 @@ paths:
                   $ref: '#/components/examples/OpenedTestRun'
         '400':
           $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/TestRunNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyKeyReused'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
         '422':
-          description: Ao menos um ID pertence a um caso indisponível. A criação inteira é rejeitada. Código TEST_CASE_UNAVAILABLE.
+          description: Caso indisponível, referência exigida ausente ou referência aberta. Códigos TEST_CASE_UNAVAILABLE, GATE_BASELINE_REQUIRED e GATE_BASELINE_OPEN.
           content:
             application/problem+json:
               schema:
@@ -239,6 +539,9 @@ paths:
                 code: TEST_CASE_UNAVAILABLE
                 unavailableCaseIds:
                   - 22222222-2222-4222-8222-222222222222
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -252,8 +555,15 @@ paths:
       tags:
         - Rodadas
       operationId: getTestRun
+      x-required-permission: READ
       summary: Consultar a rodada e seus itens
       responses:
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
         '200':
           $ref: '#/components/responses/TestRunDetail'
         '400':
@@ -266,6 +576,7 @@ paths:
     get:
       tags: [Rodadas]
       operationId: compareTestRuns
+      x-required-permission: READ
       summary: Comparar duas rodadas pelo identificador do caso
       description: >
         Considera o resultado mais recente de cada caso. A ordem segue a rodada atual e depois os
@@ -280,12 +591,21 @@ paths:
           schema:
             $ref: '#/components/schemas/Id'
       responses:
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
         '200':
           description: Resultados observados na mesma leitura do banco.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/TestRunComparison'
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
         '400':
           $ref: '#/components/responses/ValidationError'
         '404':
@@ -300,6 +620,11 @@ paths:
       tags:
         - Rodadas
       operationId: recordTestResult
+      x-required-permission: EXECUTE_RUN
+      security:
+        - BrowserSession: []
+          CsrfToken: []
+        - ServiceToken: []
       summary: Registrar uma tentativa e atualizar o resultado de um item
       description: Um novo envio intencional acrescenta uma tentativa. Um reenvio confirmado com a mesma chave,
         conteúdo e If-Match originais retorna o detalhe atual sem acrescentar tentativa. Cada item do detalhe contém
@@ -315,6 +640,10 @@ paths:
               note: O desconto permaneceu zerado após aplicar o cupom.
               defectUrl: https://example.com/defeitos/QA-23
       responses:
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
         '200':
           description: Rodada de teste e itens na ordem de seleção.
           content:
@@ -322,6 +651,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/TestRunDetail'
           headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
             Idempotency-Replayed:
               $ref: '#/components/headers/Idempotency-Replayed'
         '400':
@@ -329,11 +660,14 @@ paths:
         '404':
           $ref: '#/components/responses/TestRunOrItemNotFound'
         '409':
-          description: Rodada encerrada ou chave reutilizada com outro conteúdo. Código TEST_RUN_CLOSED ou IDEMPOTENCY_KEY_REUSED.
+          description: Rodada encerrada ou chave reutilizada com outro conteúdo ou ator. Código TEST_RUN_CLOSED ou IDEMPOTENCY_KEY_REUSED.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
         '412':
           $ref: '#/components/responses/RevisionConflict'
         '415':
@@ -350,6 +684,9 @@ paths:
                 status: 422
                 detail: A note is required for failed or blocked results.
                 code: RESULT_NOTE_REQUIRED
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
         '500':
@@ -366,9 +703,20 @@ paths:
       tags:
         - Rodadas
       operationId: closeTestRun
+      x-required-permission: EXECUTE_RUN
+      security:
+        - BrowserSession: []
+          CsrfToken: []
+        - ServiceToken: []
       summary: Encerrar uma rodada sem pendências
-      description: Chamadas repetidas retornam a rodada encerrada com a data original.
+      description: Preserva o parecer, a autoria e a data original em um reenvio. Um parecer reprovado permite encerrar. Importação ativa reprova a regra ACTIVE_IMPORTS.
       responses:
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
         '200':
           $ref: '#/components/responses/TestRunDetail'
         '400':
@@ -381,6 +729,9 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
         '500':
           $ref: '#/components/responses/InternalError'
   /api/v1/test-runs/{runId}/items/{itemId}/attempts:
@@ -391,12 +742,19 @@ paths:
       tags:
         - Rodadas
       operationId: listTestRunAttempts
+      x-required-permission: READ
       summary: Consultar o histórico de tentativas do item
       description: Ordenar por número decrescente. Um item pendente tem histórico vazio.
       parameters:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Size'
       responses:
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
         '200':
           description: Página de tentativas.
           content:
@@ -406,6 +764,9 @@ paths:
               examples:
                 reexecucao:
                   $ref: '#/components/examples/AttemptHistory'
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
         '400':
           $ref: '#/components/responses/ValidationError'
         '404':
@@ -419,18 +780,28 @@ paths:
       tags:
         - Importações
       operationId: listTestRunImports
+      x-required-permission: READ
       summary: Listar importações da rodada
       description: Ordenar por data de submissão e ID decrescentes.
       parameters:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Size'
       responses:
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
         '200':
           description: Página de importações.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/TestRunImportPage'
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
         '400':
           $ref: '#/components/responses/ValidationError'
         '404':
@@ -441,6 +812,11 @@ paths:
       tags:
         - Importações
       operationId: submitTestRunImport
+      x-required-permission: EXECUTE_RUN
+      security:
+        - BrowserSession: []
+          CsrfToken: []
+        - ServiceToken: []
       summary: Aceitar um relatório JUnit para processamento
       description: |
         O aceite é confirmado no PostgreSQL com o evento da outbox. O processamento ocorre em outro momento.
@@ -467,9 +843,15 @@ paths:
               buildUrl:
                 contentType: text/plain
       responses:
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
         '202':
           description: Importação aceita ou recuperada por replay.
           headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
             Location:
               $ref: '#/components/headers/Location'
             Idempotency-Replayed:
@@ -503,8 +885,15 @@ paths:
       tags:
         - Importações
       operationId: getTestRunImport
+      x-required-permission: READ
       summary: Consultar o estado e o resumo da importação
       responses:
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
         '200':
           description: Estado atual do processamento.
           content:
@@ -522,6 +911,9 @@ paths:
                   $ref: '#/components/examples/RejectedImport'
                 falhou:
                   $ref: '#/components/examples/FailedImport'
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
         '400':
           $ref: '#/components/responses/ValidationError'
         '404':
@@ -536,6 +928,7 @@ paths:
       tags:
         - Importações
       operationId: listTestRunImportEntries
+      x-required-permission: READ
       summary: Consultar as entradas conciliadas da importação
       description: Ordenar por posição no XML. A página é vazia até a conciliação ser confirmada.
       parameters:
@@ -547,6 +940,12 @@ paths:
           schema:
             $ref: '#/components/schemas/ImportEntryDisposition'
       responses:
+        '401':
+          $ref: '#/components/responses/AuthenticationRequired'
+        '403':
+          $ref: '#/components/responses/AccessDenied'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
         '200':
           description: Página de entradas do relatório de conciliação.
           content:
@@ -556,6 +955,9 @@ paths:
               examples:
                 aplicados:
                   $ref: '#/components/examples/AppliedImportEntries'
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
         '400':
           $ref: '#/components/responses/ValidationError'
         '404':
@@ -563,6 +965,22 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 components:
+  securitySchemes:
+    BrowserSession:
+      type: apiKey
+      in: cookie
+      name: RL_SESSION
+      description: Sessão local do navegador após login OpenID Connect.
+    CsrfToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Recebido na consulta autenticada da sessão e exigido em mutações por cookie.
+    ServiceToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token de acesso OAuth 2.0 para automação autorizada, com audiência e escopos do produto.
   parameters:
     Search:
       name: q
@@ -633,13 +1051,18 @@ components:
       name: Idempotency-Key
       in: header
       required: true
-      description: UUID v4 gerado para cada operação intencional. Repetir a mesma operação com a mesma chave.
+      description: UUID v4 gerado para cada operação intencional. Repetir a operação com a mesma chave e a mesma identidade.
       schema:
         type: string
         format: uuid
         pattern: ^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-4[A-Fa-f0-9]{3}-[89aAbB][A-Fa-f0-9]{3}-[A-Fa-f0-9]{12}$
       example: 99999999-9999-4999-8999-999999999999
   headers:
+    RequestId:
+      description: Identificador de correlação da resposta gerada pela API. Erros do proxy podem omiti-lo.
+      schema:
+        type: string
+        format: uuid
     Location:
       required: true
       description: Caminho relativo do detalhe do recurso criado.
@@ -648,7 +1071,7 @@ components:
         format: uri-reference
     ETag:
       required: true
-      description: Revisão do caso presente na resposta.
+      description: Revisão do caso ou da política presente na resposta.
       schema:
         $ref: '#/components/schemas/StrongTag'
     Idempotency-Replayed:
@@ -663,18 +1086,68 @@ components:
         type: integer
         const: 1
   responses:
-    TestRunImportConflict:
-      description: Rodada encerrada ou chave de idempotência confirmada com outros dados.
+    AuthenticationRequired:
+      description: Sessão ausente ou expirada, credencial inválida ou combinação ambígua. Código AUTHENTICATION_REQUIRED.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+        WWW-Authenticate:
+          description: Desafio para clientes de API.
+          schema:
+            type: string
+            example: Bearer
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    AccessDenied:
+      description: Ação não permitida ou CSRF inválido. Código ACCESS_DENIED ou CSRF_INVALID.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+    IdentityUnavailable:
+      description: Não foi possível verificar a identidade no provedor. Código IDENTITY_UNAVAILABLE.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+    PolicyDetail:
+      description: Política em vigor para novas rodadas.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+        ETag:
+          $ref: '#/components/headers/ETag'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/QualityGatePolicy'
+          example: {revision: 1, minPassPercent: 95, maxBlocked: 0, maxRegressions: 0, requireBaseline: false}
+    TestRunImportConflict:
+      description: Rodada encerrada ou chave de idempotência confirmada com outro conteúdo ou ator.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
     TestRunOrImportNotFound:
       description: Rodada inexistente, importação inexistente ou importação de outra rodada.
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
     ImportPayloadTooLarge:
       description: Arquivo acima de 5 MiB ou corpo multipart acima de 6 MiB.
       content:
@@ -686,6 +1159,9 @@ components:
             status: 413
             detail: The upload exceeds the allowed size.
             code: IMPORT_PAYLOAD_TOO_LARGE
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
     TestCaseDetail:
       description: Caso de teste.
       content:
@@ -693,6 +1169,8 @@ components:
           schema:
             $ref: '#/components/schemas/TestCaseResponse'
       headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
         ETag:
           $ref: '#/components/headers/ETag'
     TestRunDetail:
@@ -701,6 +1179,9 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/TestRunDetail'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
     ValidationError:
       description: Dados ou parâmetros inválidos. Os códigos possíveis incluem VALIDATION_ERROR, INVALID_PRECONDITION,
         IDEMPOTENCY_KEY_REQUIRED e INVALID_IDEMPOTENCY_KEY, conforme os cabeçalhos da operação.
@@ -717,30 +1198,45 @@ components:
             fieldErrors:
               - field: title
                 message: This field contains an invalid character.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
     TestCaseNotFound:
       description: Caso de teste inexistente. Código TEST_CASE_NOT_FOUND.
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
     TestRunNotFound:
       description: Rodada inexistente. Código TEST_RUN_NOT_FOUND.
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
     UnsupportedMediaType:
       description: A operação espera application/json. Código UNSUPPORTED_MEDIA_TYPE.
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
     InternalError:
       description: Falha inesperada. Código INTERNAL_ERROR.
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
     PreconditionRequired:
       description: A operação exige If-Match. Código PRECONDITION_REQUIRED.
       content:
@@ -753,6 +1249,9 @@ components:
             status: 428
             detail: Read the current resource before retrying.
             code: PRECONDITION_REQUIRED
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
     RevisionConflict:
       description: A revisão informada é anterior à revisão atual. Código REVISION_CONFLICT.
       content:
@@ -765,8 +1264,11 @@ components:
             status: 412
             detail: The resource revision changed.
             code: REVISION_CONFLICT
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
     IdempotencyKeyReused:
-      description: A chave já está associada a outro conteúdo no mesmo escopo. Código IDEMPOTENCY_KEY_REUSED.
+      description: A chave já está associada a outro conteúdo ou a outro ator no mesmo escopo. Código IDEMPOTENCY_KEY_REUSED.
       content:
         application/problem+json:
           schema:
@@ -777,8 +1279,11 @@ components:
             status: 409
             detail: The key was used with different request data.
             code: IDEMPOTENCY_KEY_REUSED
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
     WriteRetryable:
-      description: A reserva concorrente alcançou o limite de espera. Código WRITE_RETRYABLE.
+      description: Reserva concorrente excedeu a espera ou a identidade não pôde ser verificada. Códigos WRITE_RETRYABLE ou IDENTITY_UNAVAILABLE.
       content:
         application/problem+json:
           schema:
@@ -790,6 +1295,8 @@ components:
             detail: Retry with the original key.
             code: WRITE_RETRYABLE
       headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
         Retry-After:
           $ref: '#/components/headers/Retry-After'
     TestRunOrItemNotFound:
@@ -798,7 +1305,148 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
   schemas:
+    AccessContext:
+      type: object
+      required: [mode, authenticated, role, actorRef, displayName, permissions]
+      properties:
+        mode:
+          type: string
+          enum: [DEMO, OIDC]
+        authenticated:
+          type: boolean
+        role:
+          type: [string, 'null']
+          enum: [VIEWER, TESTER, ADMIN, SERVICE, null]
+        actorRef:
+          type: [string, 'null']
+          description: Referência opaca da própria identidade para detectar troca de conta.
+        displayName:
+          type: [string, 'null']
+        permissions:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            enum: [READ, EDIT_CATALOG, EXECUTE_RUN, MANAGE_POLICY]
+    PolicyInput:
+      type: object
+      required: [minPassPercent, maxBlocked, maxRegressions, requireBaseline]
+      properties:
+        minPassPercent:
+          type: integer
+          minimum: 1
+          maximum: 100
+        maxBlocked:
+          $ref: '#/components/schemas/ResultCount'
+        maxRegressions:
+          $ref: '#/components/schemas/ResultCount'
+        requireBaseline:
+          type: boolean
+    QualityGatePolicy:
+      allOf:
+        - $ref: '#/components/schemas/PolicyInput'
+        - type: object
+          required: [revision]
+          properties:
+            revision:
+              type: integer
+              minimum: 1
+    GateDecision:
+      type: string
+      enum: [PENDING, PASSED, FAILED, NOT_EVALUATED]
+    GateRule:
+      type: object
+      required: [code, status, observed, limit, reason]
+      properties:
+        code:
+          type: string
+          enum: [PENDING_ITEMS, ACTIVE_IMPORTS, PASS_RATE, BLOCKED, REGRESSIONS]
+        status:
+          type: string
+          enum: [PASSED, FAILED, NOT_APPLICABLE]
+        observed:
+          type: [number, 'null']
+          minimum: 0
+          description: Contagem ou percentual entre 0 e 100. Nulo quando não há observação válida.
+        limit:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Mínimo para PASS_RATE, máximo para as outras regras.
+        reason:
+          type: [string, 'null']
+          enum: [ABOVE_LIMIT, BELOW_MINIMUM, NO_CONCLUSIVE_RESULTS, NO_BASELINE, NO_COMPARABLE_CASES, null]
+    QualityGateReport:
+      type: object
+      required: [runId, phase, decision, evaluatedAt, policy, baselineId, summary, activeImports, comparableCount, regressionCaseIds, rules]
+      properties:
+        runId:
+          $ref: '#/components/schemas/Id'
+        phase:
+          type: string
+          enum: [PREVIEW, FINAL, LEGACY]
+        decision:
+          $ref: '#/components/schemas/GateDecision'
+        evaluatedAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+        policy:
+          oneOf:
+            - $ref: '#/components/schemas/QualityGatePolicy'
+            - type: 'null'
+        baselineId:
+          oneOf:
+            - $ref: '#/components/schemas/Id'
+            - type: 'null'
+        summary:
+          $ref: '#/components/schemas/TestRunSummary'
+        activeImports:
+          type: [integer, 'null']
+          minimum: 0
+        comparableCount:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 50
+          description: Nulo sem referência ou em rodada legada.
+        regressionCaseIds:
+          type: array
+          uniqueItems: true
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/Id'
+        rules:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/GateRule'
+      oneOf:
+        - properties:
+            phase: {const: PREVIEW}
+            decision: {const: PENDING}
+            evaluatedAt: {type: string}
+            policy: {type: object}
+            activeImports: {type: integer}
+            rules: {minItems: 5}
+        - properties:
+            phase: {const: FINAL}
+            decision: {enum: [PASSED, FAILED]}
+            evaluatedAt: {type: string}
+            policy: {type: object}
+            activeImports: {type: integer}
+            rules: {minItems: 5}
+        - properties:
+            phase: {const: LEGACY}
+            decision: {const: NOT_EVALUATED}
+            evaluatedAt: {type: 'null'}
+            policy: {type: 'null'}
+            baselineId: {type: 'null'}
+            activeImports: {type: 'null'}
+            comparableCount: {type: 'null'}
+            regressionCaseIds: {maxItems: 0}
+            rules: {maxItems: 0}
     Id:
       type: string
       format: uuid
@@ -916,6 +1564,11 @@ components:
         version:
           $ref: '#/components/schemas/VersionLabel'
           pattern: ^[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]*$
+        gateBaselineId:
+          description: Rodada encerrada de referência. Omissão ou nulo são aceitos quando a política permite.
+          oneOf:
+            - $ref: '#/components/schemas/Id'
+            - type: 'null'
         caseIds:
           type: array
           minItems: 1
@@ -1015,7 +1668,10 @@ components:
         - openedAt
         - closedAt
         - summary
+        - qualityGateDecision
       properties:
+        qualityGateDecision:
+          $ref: '#/components/schemas/GateDecision'
         id:
           $ref: '#/components/schemas/Id'
         version:
@@ -1172,6 +1828,13 @@ components:
         code:
           type: string
           enum:
+            - AUTHENTICATION_REQUIRED
+            - ACCESS_DENIED
+            - CSRF_INVALID
+            - IDENTITY_UNAVAILABLE
+            - GATE_BASELINE_OPEN
+            - GATE_BASELINE_REQUIRED
+            - GATE_BASELINE_UNAVAILABLE
             - VALIDATION_ERROR
             - TEST_CASE_NOT_FOUND
             - TEST_CASE_ARCHIVED
@@ -1627,6 +2290,7 @@ components:
         status: OPEN
         openedAt: '2026-01-15T13:30:00Z'
         closedAt: null
+        qualityGateDecision: PENDING
         summary:
           total: 2
           pending: 2

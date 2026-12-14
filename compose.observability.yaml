@@ -1,0 +1,43 @@
+x-traces: &traces
+  REGRESSION_LAB_TRACING_ENDPOINT: http://tempo:4318/v1/traces
+  REGRESSION_LAB_TRACING_PROBABILITY: ${RL_TRACE_PROBABILITY:-0.1}
+  MANAGEMENT_METRICS_DISTRIBUTION_PERCENTILESHISTOGRAM_HTTP_SERVER_REQUESTS: "true"
+
+services:
+  api:
+    environment: *traces
+  worker:
+    environment: *traces
+  rabbitmq:
+    volumes:
+      - ./ops/monitoring/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+  prometheus:
+    image: prom/prometheus:v3.10.0
+    command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.retention.time=7d, --storage.tsdb.retention.size=1GB]
+    volumes:
+      - ./ops/monitoring/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+      - ./ops/monitoring/alerts.yaml:/etc/prometheus/alerts.yaml:ro
+      - metrics-data:/prometheus
+  tempo:
+    image: grafana/tempo:2.9.0
+    command: [-config.file=/etc/tempo.yaml]
+    volumes:
+      - ./ops/monitoring/tempo.yaml:/etc/tempo.yaml:ro
+      - traces-data:/var/tempo
+  grafana:
+    image: grafana/grafana:12.4.2
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${RL_GRAFANA_PASSWORD:?Use --env-file .env.local}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./ops/monitoring/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/monitoring/dashboards:/var/lib/regression-lab:ro
+    ports:
+      - "127.0.0.1:${RL_GRAFANA_PORT:-3100}:3000"
+
+volumes:
+  metrics-data:
+  traces-data:

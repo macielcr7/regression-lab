@@ -1,3 +1,4 @@
+import { usePermission } from '../session/access'
 import { Archive, ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -25,6 +26,7 @@ export function CaseFormPage() {
 }
 
 function EditCase({ caseId, backTo }: { caseId: string; backTo: string }) {
+  const edit = usePermission('EDIT_CATALOG')
   const load = useCallback((signal: AbortSignal) => testCasesApi.get(caseId, signal), [caseId])
   const { state, retry } = useResource(load)
   if (state.status === 'loading') return <Loading />
@@ -33,13 +35,13 @@ function EditCase({ caseId, backTo }: { caseId: string; backTo: string }) {
   }
 
   const testCase = state.data
-  if (testCase.status === 'ACTIVE') return <CaseForm existing={testCase} backTo={backTo} />
+  if (edit && testCase.status === 'ACTIVE') return <CaseForm existing={testCase} backTo={backTo} />
 
   return (
     <>
-      <PageHeading title={testCase.title} description={'Arquivado em ' + formatDate(testCase.updatedAt)} />
+      <PageHeading title={testCase.title} description={testCase.status === 'ARCHIVED' ? 'Arquivado em ' + formatDate(testCase.updatedAt) : 'Somente leitura'} />
       <section className="panel form-panel readonly-case">
-        <span className="badge neutral"><Archive size={14} aria-hidden="true" />Arquivado</span>
+        {testCase.status === 'ARCHIVED' && <span className="badge neutral"><Archive size={14} aria-hidden="true" />Arquivado</span>}
         <h2>Passos</h2>
         <ol className="steps-view">{testCase.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
         <div className="expected"><h2>Resultado esperado</h2><p>{testCase.expectedResult}</p></div>

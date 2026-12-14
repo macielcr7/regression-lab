@@ -11,6 +11,7 @@ import dev.regressionlab.testmanagement.domain.entity.testrunimport.TestRunImpor
 import dev.regressionlab.testmanagement.infra.api.PageResponse;
 import dev.regressionlab.testmanagement.infra.api.RequestValues;
 import dev.regressionlab.testmanagement.infra.api.WriteHeaders;
+import dev.regressionlab.testmanagement.infra.telemetry.ImportTracing;
 import java.io.IOException;
 import java.net.URI;
 import java.util.List;
@@ -74,6 +75,9 @@ class TestRunImportController {
         var command = new SubmitTestRunImportCommand(run, file.getOriginalFilename(),
                 links == null ? null : links[0], file.getBytes());
         var result = submit.execute(command, key);
+        ImportTracing.correlate(result.current().id(), null);
+        org.slf4j.LoggerFactory.getLogger(TestRunImportController.class)
+                .info("Import accepted importId={} replay={}", result.current().id(), result.replayed());
         return ResponseEntity.accepted().location(URI.create(route + "/" + result.current().id()))
                 .header(WriteHeaders.IDEMPOTENCY_REPLAYED, Boolean.toString(result.replayed()))
                 .body(TestRunImportResponse.from(result.current()));

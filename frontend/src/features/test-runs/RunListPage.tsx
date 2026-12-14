@@ -1,3 +1,5 @@
+import { usePermission } from '../session/access'
+import { DecisionLabel } from '../quality-gates/GatePanel'
 import { ChevronRight, Layers3, Plus } from 'lucide-react'
 import { useCallback } from 'react'
 import { Link, useLocation } from 'react-router-dom'
@@ -19,6 +21,7 @@ const labels = { ALL: 'Todas', OPEN: 'Abertas', CLOSED: 'Encerradas' }
 const loadRecent = (signal: AbortSignal) => testRunsApi.list(undefined, 0, signal)
 
 export function RunListPage() {
+  const write = usePermission('EXECUTE_RUN')
   const { status, page, setStatus, setPage, searchText, setSearchText } = useListParams('ALL', filters)
   const query = useDebouncedSearch(searchText)
   const { state, retry } = useResource(loadRecent)
@@ -27,7 +30,7 @@ export function RunListPage() {
   return (
     <>
       <PageHeading title="Rodadas de teste"
-        action={<Link to="/runs/new" className="button primary"><Plus size={18} aria-hidden="true" />Nova rodada</Link>} />
+        action={write && <Link to="/runs/new" className="button primary"><Plus size={18} aria-hidden="true" />Nova rodada</Link>} />
       {state.status === 'loading' && <div className="insights-placeholder" aria-busy="true" />}
       {state.status === 'ready' && <RunInsights recent={state.data.items} />}
       {state.status === 'error' && <ErrorNotice retry={retry}>
@@ -83,7 +86,7 @@ function RunRecords({ data, onPage, onClear }: {
       ) : (
         <>
           <div className="run-row list-labels" aria-hidden="true">
-            <span>Versão</span><span>Estado</span><span>Progresso</span><span>Resultados</span><span>Abertura</span><span />
+            <span>Versão</span><span>Estado e parecer</span><span>Progresso</span><span>Resultados</span><span>Abertura</span><span />
           </div>
           <ul className="records">
             {data.items.map((run) => (
@@ -93,7 +96,8 @@ function RunRecords({ data, onPage, onClear }: {
                     <span className="record-icon"><Layers3 size={16} aria-hidden="true" /></span>
                     <strong>{run.version}</strong>
                   </span>
-                  <RunBadge status={run.status} />
+                  <span className="run-decision"><RunBadge status={run.status} />
+                    <DecisionLabel decision={run.qualityGateDecision} /></span>
                   <RunProgress summary={run.summary} />
                   <ResultCounts summary={run.summary} />
                   <time className="muted date" dateTime={run.openedAt}>{formatDate(run.openedAt)}</time>

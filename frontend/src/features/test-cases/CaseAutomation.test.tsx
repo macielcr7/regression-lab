@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api'
+import { SessionContext } from '../session/access'
 import { CaseFormPage } from './CaseFormPage'
 import { testCasesApi } from './testCasesApi'
 import type { TestCaseDetail } from './testCasesApi'
@@ -16,10 +17,11 @@ const original: TestCaseDetail = {
 afterEach(() => { vi.restoreAllMocks() })
 
 function renderForm() {
-  render(<MemoryRouter initialEntries={['/test-cases/case/edit']}><Routes>
+  render(<SessionContext.Provider value={{ mode: 'OIDC', authenticated: true, actorRef: 'user', displayName: 'QA',
+    role: 'TESTER', permissions: ['READ', 'EDIT_CATALOG'] }}><MemoryRouter initialEntries={['/test-cases/case/edit']}><Routes>
     <Route path="/test-cases/:caseId/edit" element={<CaseFormPage />} />
     <Route path="/test-cases" element={<p>Catálogo</p>} />
-  </Routes></MemoryRouter>)
+  </Routes></MemoryRouter></SessionContext.Provider>)
 }
 
 it('omite uma referência não alterada ao reaplicar o rascunho sobre outra revisão', async () => {

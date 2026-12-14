@@ -1,0 +1,285 @@
+{
+  "uid": "imports",
+  "title": "Importações",
+  "schemaVersion": 40,
+  "refresh": "15s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Outbox · idade e atraso vencido (s)",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "metrics",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "{__name__=~\"regressionlab_imports_outbox_(oldest|overdue)_seconds\"}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Outbox · pendentes",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "metrics",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "regressionlab_imports_outbox_pending",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Mensagens prontas e em voo",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "metrics",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 0,
+        "y": 7
+      },
+      "targets": [
+        {
+          "expr": "{__name__=~\"rabbitmq_queue_messages_(ready|unacked)\",queue=\"test-run-imports.process\"}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Consumidores",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "metrics",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 12,
+        "y": 7
+      },
+      "targets": [
+        {
+          "expr": "rabbitmq_queue_consumers{queue=\"test-run-imports.process\"}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "DLQ · mensagens",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "metrics",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 0,
+        "y": 14
+      },
+      "targets": [
+        {
+          "expr": "rabbitmq_queue_messages{queue=\"test-run-imports.dlq\"}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Trabalhos por estado",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "metrics",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 12,
+        "y": 14
+      },
+      "targets": [
+        {
+          "expr": "regressionlab_imports_jobs",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Retries lógicos",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "metrics",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 0,
+        "y": 21
+      },
+      "targets": [
+        {
+          "expr": "regressionlab_imports_logical_retries",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Entregas recuperadas",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "metrics",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 12,
+        "y": 21
+      },
+      "targets": [
+        {
+          "expr": "regressionlab_imports_delivery_recovery_total",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Aceite · média (s)",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "metrics",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 0,
+        "y": 28
+      },
+      "targets": [
+        {
+          "expr": "rate(regressionlab_imports_accept_seconds_sum[5m]) / rate(regressionlab_imports_accept_seconds_count[5m])",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Publicação · média (s)",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "metrics",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 12,
+        "y": 28
+      },
+      "targets": [
+        {
+          "expr": "rate(regressionlab_imports_publish_delay_seconds_sum[5m]) / rate(regressionlab_imports_publish_delay_seconds_count[5m])",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Fila estimada · média (s)",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "metrics",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 0,
+        "y": 35
+      },
+      "targets": [
+        {
+          "expr": "rate(regressionlab_imports_waiting_seconds_sum[5m]) / rate(regressionlab_imports_waiting_seconds_count[5m])",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Processamento · média (s)",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "metrics",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 12,
+        "y": 35
+      },
+      "targets": [
+        {
+          "expr": "rate(regressionlab_imports_processing_seconds_sum[5m]) / rate(regressionlab_imports_processing_seconds_count[5m])",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "Conclusão · média (s)",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "metrics",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 0,
+        "y": 42
+      },
+      "targets": [
+        {
+          "expr": "rate(regressionlab_imports_total_seconds_sum[5m]) / rate(regressionlab_imports_total_seconds_count[5m])",
+          "refId": "A"
+        }
+      ]
+    }
+  ]
+}

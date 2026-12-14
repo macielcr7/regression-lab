@@ -111,8 +111,10 @@ class RegressionLabApiIT {
     void clearTables() throws Exception {
         jdbc.execute("""
                 truncate test_run_import_entries, outbox_events, test_run_imports, test_run_attempts,
-                         test_run_items, test_runs, test_cases, idempotency_records
+                         test_run_items, test_runs, test_cases, idempotency_records, audit_effects
                 """);
+        jdbc.update("update active_quality_policy set revision=1");
+        jdbc.update("delete from quality_policies where revision > 1");
         contract = new OpenApiAssertions();
     }
 
@@ -800,6 +802,85 @@ class RegressionLabApiIT {
                 .andExpect(jsonPath("$.totalElements").value(1));
         assertValidation(checked(get(CASES).param("q", "a".repeat(121))));
         assertValidation(checked(get(RUNS).param("q", "a".repeat(121))));
+    }
+
+    @Test
+    void locksThePolicyAtOpeningAndRejectsStaleEditors() throws Exception {
+        String policy = "/api/v1/quality-gate-policy";
+        String body = """
+                {"minPassPercent":100,"maxBlocked":1,"maxRegressions":1,"requireBaseline":false}
+                """;
+        String tag = checked(get(policy)).andExpect(status().isOk()).andReturn().getResponse().getHeader("ETag");
+        checked(put(policy).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().is(428));
+        checked(put(policy).header("If-Match", tag).contentType(MediaType.APPLICATION_JSON)
+                .content(body.replace("false", "true"))).andExpect(status().isConflict());
+        UUID item = createCase("Test");
+        var run = openDirect("Before", item);
+        checked(put(policy).header("If-Match", tag).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(2));
+        checked(put(policy).header("If-Match", tag).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isPreconditionFailed());
+        checked(get(RUNS + "/" + run.id() + "/quality-gate")).andExpect(jsonPath("$.policy.revision").value(1))
+                .andExpect(jsonPath("$.phase").value("PREVIEW"));
+        assertThat(openDirect("After", item).gateRevision()).isEqualTo(2);
+    }
+
+    @Test
+    void snapshotIsAtomicAndImmutableOnRepeatedClosure() throws Exception {
+        var run = recordDirect(openDirect("candidate", createCase("Checkout")), ExecutionStatus.PASSED, null);
+        String path = RUNS + "/" + run.id();
+        transactions.executeWithoutResult(tx -> {
+            closeRun.execute(run.id());
+            tx.setRollbackOnly();
+        });
+        checked(get(path)).andExpect(jsonPath("$.qualityGateDecision").value("PENDING"));
+        checked(post(path + "/close")).andExpect(jsonPath("$.qualityGateDecision").value("PASSED"));
+        JsonNode first = body(checked(get(path + "/quality-gate")).andExpect(jsonPath("$.phase").value("FINAL"))
+                .andExpect(jsonPath("$.decision").value("PASSED")));
+        checked(post(path + "/close")).andExpect(jsonPath("$.closedAt").value(first.path("evaluatedAt").asString()));
+        assertThat(body(checked(get(path + "/quality-gate")))).isEqualTo(first);
+        assertThat(jdbc.queryForObject("select count(*) from audit_effects where operation='test_runs.UPDATE'",
+                Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void anActiveUploadFailsTheFinalDecisionEvenWhenDeliveredLater() throws Exception {
+        var run = recordDirect(openDirect("run", createCase("Checkout")), ExecutionStatus.PASSED, null);
+        UUID job = id(body(upload(run.id(), UUID.randomUUID(), junitFixture(), "sample.xml", null)
+                .andExpect(status().isAccepted())));
+        String path = RUNS + "/" + run.id();
+        checked(post(path + "/close")).andExpect(jsonPath("$.qualityGateDecision").value("FAILED"));
+        processImport.execute(processingEvent(job, 1));
+        checked(get(path + "/quality-gate")).andExpect(jsonPath("$.activeImports").value(1))
+                .andExpect(jsonPath("$.decision").value("FAILED"));
+        assertThat(jdbc.queryForObject("select requested_by from test_run_imports where id=?", String.class, job))
+                .isEqualTo("demo");
+    }
+
+    @Test
+    void referenceParticipatesInTheIdempotencyFingerprintAndMustBeClosed() throws Exception {
+        UUID item = createCase("Item");
+        var base = recordDirect(openDirect("base", item), ExecutionStatus.PASSED, null);
+        String payload = json.writeValueAsString(Map.of("caseIds", List.of(item), "version", "candidate",
+                "gateBaselineId", base.id()));
+        UUID key = UUID.randomUUID();
+        checked(post(RUNS).contentType(MediaType.APPLICATION_JSON).header(WriteHeaders.IDEMPOTENCY_KEY, key)
+                .content(payload)).andExpect(status().is(422));
+        closeRun.execute(base.id());
+        var candidate = body(checked(post(RUNS).contentType(MediaType.APPLICATION_JSON)
+                .header(WriteHeaders.IDEMPOTENCY_KEY, key).content(payload)).andExpect(status().isCreated()));
+        open("candidate", List.of(item), key).andExpect(status().isConflict());
+        checked(get(RUNS + "/" + id(candidate) + "/quality-gate")).andExpect(jsonPath("$.baselineId").value(base.id().toString()));
+        jdbc.update("update idempotency_records set actor_ref='other' where request_key=?", key);
+        checked(post(RUNS).contentType(MediaType.APPLICATION_JSON).header(WriteHeaders.IDEMPOTENCY_KEY, key)
+                .content(payload)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+    }
+
+    @Test
+    void exposesLocalCapabilitiesWithoutCachingAndWithoutAServiceToken() throws Exception {
+        checked(get("/api/v1/session")).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.mode").value("DEMO")).andExpect(header().doesNotExist("X-CSRF-Token"));
+        checked(post("/api/v1/session/logout")).andExpect(status().isNoContent());
     }
 
     private ImportEvent processingEvent(UUID job, int attempt) {

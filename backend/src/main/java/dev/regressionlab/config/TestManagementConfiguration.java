@@ -1,14 +1,18 @@
 package dev.regressionlab.config;
 
 import dev.regressionlab.testmanagement.application.IdempotentWrite;
+import dev.regressionlab.testmanagement.application.port.CurrentActor;
 import dev.regressionlab.testmanagement.application.port.IdempotencyStore;
 import dev.regressionlab.testmanagement.application.port.ImportOutbox;
 import dev.regressionlab.testmanagement.application.port.JunitReportReader;
+import dev.regressionlab.testmanagement.application.port.QualityGateStore;
 import dev.regressionlab.testmanagement.application.port.TransactionRunner;
 import dev.regressionlab.testmanagement.application.query.TestCaseQueries;
-import dev.regressionlab.testmanagement.application.query.TestRunQueries;
 import dev.regressionlab.testmanagement.application.query.TestRunAttemptQueries;
 import dev.regressionlab.testmanagement.application.query.TestRunImportQueries;
+import dev.regressionlab.testmanagement.application.query.TestRunQueries;
+import dev.regressionlab.testmanagement.application.usecase.qualitygate.GetQualityGateUseCase;
+import dev.regressionlab.testmanagement.application.usecase.qualitygate.UpdateQualityGatePolicyUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testcase.ArchiveTestCaseUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testcase.CreateTestCaseUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testcase.GetTestCaseUseCase;
@@ -27,8 +31,8 @@ import dev.regressionlab.testmanagement.application.usecase.testrunimport.ListTe
 import dev.regressionlab.testmanagement.application.usecase.testrunimport.ProcessTestRunImportUseCase;
 import dev.regressionlab.testmanagement.application.usecase.testrunimport.SubmitTestRunImportUseCase;
 import dev.regressionlab.testmanagement.domain.repository.testcase.TestCaseRepository;
-import dev.regressionlab.testmanagement.domain.repository.testrun.TestRunRepository;
 import dev.regressionlab.testmanagement.domain.repository.testrun.TestRunAttemptRepository;
+import dev.regressionlab.testmanagement.domain.repository.testrun.TestRunRepository;
 import dev.regressionlab.testmanagement.domain.repository.testrunimport.TestRunImportRepository;
 import dev.regressionlab.testmanagement.infra.transaction.SpringTransactionRunner;
 import java.time.Clock;
@@ -36,6 +40,7 @@ import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Configuration(proxyBeanMethods = false)
@@ -46,8 +51,8 @@ class TestManagementConfiguration {
     }
 
     @Bean
-    TransactionRunner transactions(TransactionTemplate template) {
-        return new SpringTransactionRunner(template);
+    TransactionRunner transactions(TransactionTemplate template, CurrentActor actor, JdbcClient jdbc) {
+        return new SpringTransactionRunner(template, actor, jdbc);
     }
 
     @Bean
@@ -83,8 +88,8 @@ class TestManagementConfiguration {
 
     @Bean
     OpenTestRunUseCase openTestRun(TestCaseRepository cases, TestRunRepository runs,
-                                   TestRunQueries queries, IdempotentWrite writes, Clock clock) {
-        return new OpenTestRunUseCase(cases, runs, queries, writes, clock);
+                                   TestRunQueries queries, IdempotentWrite writes, Clock clock, QualityGateStore gates) {
+        return new OpenTestRunUseCase(cases, runs, queries, writes, clock, gates);
     }
 
     @Bean
@@ -114,8 +119,8 @@ class TestManagementConfiguration {
     }
 
     @Bean
-    CloseTestRunUseCase closeTestRun(TestRunRepository repository, TransactionRunner transactions, Clock clock) {
-        return new CloseTestRunUseCase(repository, transactions, clock);
+    CloseTestRunUseCase closeTestRun(TestRunRepository repository, TransactionRunner transactions, Clock clock, QualityGateStore store, GetQualityGateUseCase gates) {
+        return new CloseTestRunUseCase(repository, transactions, clock, store, gates);
     }
 
     @Bean
@@ -145,5 +150,15 @@ class TestManagementConfiguration {
     @Bean
     ListTestRunImportEntriesUseCase listTestRunImportEntries(GetTestRunImportUseCase detail, TestRunImportQueries queries) {
         return new ListTestRunImportEntriesUseCase(detail, queries);
+    }
+
+    @Bean
+    GetQualityGateUseCase getGate(QualityGateStore store, TestRunQueries runs, TransactionRunner transactions, Clock clock) {
+        return new GetQualityGateUseCase(store, runs, transactions, clock);
+    }
+
+    @Bean
+    UpdateQualityGatePolicyUseCase updatePolicy(QualityGateStore store, TransactionRunner transactions) {
+        return new UpdateQualityGatePolicyUseCase(store, transactions);
     }
 }

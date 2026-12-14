@@ -83,3 +83,45 @@ jobs:
         run: docker compose -p regression-lab-qa -f compose.yaml -f qa/compose.proxy.yaml logs --no-color
       - if: always()
         run: docker compose -p regression-lab-qa -f compose.yaml -f qa/compose.proxy.yaml down --volumes
+
+  protected:
+    name: Acesso, perfis e observabilidade
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm exec -- playwright install --with-deps chromium
+        working-directory: frontend
+      - run: node --test qa/quality-gate.test.mjs
+      - run: node ops/lab-env.mjs
+      - run: docker compose --env-file .env.local -p regression-lab-access -f compose.yaml -f compose.auth.yaml -f compose.observability.yaml up -d --build --wait --wait-timeout 240
+      - run: docker compose --env-file .env.local -p regression-lab-access -f compose.yaml -f compose.auth.yaml -f compose.observability.yaml exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
+      - run: node --env-file=../.env.local node_modules/@playwright/test/cli.js test --config playwright.auth.config.ts
+        working-directory: frontend
+      - if: always() && hashFiles('.env.local') != ''
+        run: docker compose --env-file .env.local -p regression-lab-access -f compose.yaml -f compose.auth.yaml -f compose.observability.yaml down --volumes
+
+  load:
+    name: Carga curta e integridade
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+      - run: node --test qa/load/verification.test.mjs
+      - run: node qa/load/run.mjs smoke
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: k6-summary
+          path: qa/load/results/*.json
+          if-no-files-found: error

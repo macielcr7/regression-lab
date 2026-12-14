@@ -2,6 +2,7 @@ package dev.regressionlab.testmanagement.domain.entity.testrun;
 
 import dev.regressionlab.testmanagement.domain.DomainException;
 import dev.regressionlab.testmanagement.domain.Text;
+import dev.regressionlab.testmanagement.domain.entity.qualitygate.QualityGateEvaluation.Decision;
 import dev.regressionlab.testmanagement.domain.entity.testcase.TestCase;
 import dev.regressionlab.testmanagement.domain.entity.testcase.TestCaseStatus;
 import java.time.Instant;
@@ -12,7 +13,8 @@ import java.util.UUID;
 import java.util.stream.IntStream;
 
 public record TestRun(
-        UUID id, String version, TestRunStatus status, Instant openedAt, Instant closedAt, List<TestRunItem> items
+        UUID id, String version, TestRunStatus status, Instant openedAt, Instant closedAt, List<TestRunItem> items,
+        Decision qualityGateDecision, Long gateRevision, UUID gateBaselineId
 ) {
     public TestRun {
         items = List.copyOf(items);
@@ -26,7 +28,7 @@ public record TestRun(
         List<TestRunItem> items = IntStream.range(0, cases.size())
                 .mapToObj(index -> TestRunItem.pending(cases.get(index), index + 1))
                 .toList();
-        return new TestRun(UUID.randomUUID(), normalizeVersion(version), TestRunStatus.OPEN, now, null, items);
+        return new TestRun(UUID.randomUUID(), normalizeVersion(version), TestRunStatus.OPEN, now, null, items, Decision.PENDING, 1L, null);
     }
 
     public static void validateSelection(List<UUID> caseIds) {
@@ -77,7 +79,7 @@ public record TestRun(
                 : TestRunAttempt.imported(itemId, item.attemptCount() + 1, result, note, importId, now);
         List<TestRunItem> updatedItems = new ArrayList<>(items);
         updatedItems.set(index, item.withResult(attempt));
-        return new RecordedResult(new TestRun(id, version, status, openedAt, closedAt, updatedItems), attempt);
+        return new RecordedResult(new TestRun(id, version, status, openedAt, closedAt, updatedItems, qualityGateDecision, gateRevision, gateBaselineId), attempt);
     }
 
     public TestRun close(Instant now) {
@@ -87,7 +89,20 @@ public record TestRun(
         if (items.stream().anyMatch(item -> item.status() == ExecutionStatus.PENDING)) {
             throw new DomainException(DomainException.Code.TEST_RUN_PENDING_ITEMS, "Resolve all items before closing.");
         }
-        return new TestRun(id, version, TestRunStatus.CLOSED, openedAt, now, items);
+        return new TestRun(id, version, TestRunStatus.CLOSED, openedAt, now, items, Decision.PENDING, gateRevision, gateBaselineId);
+    }
+
+    public TestRun bind(long revision, UUID baselineId) {
+        if (status != TestRunStatus.OPEN) throw new IllegalStateException("Only new runs may bind a policy.");
+        return new TestRun(id, version, status, openedAt, closedAt, items, Decision.PENDING, revision, baselineId);
+    }
+
+    public TestRun decided(Decision decision) {
+        if (status != TestRunStatus.CLOSED || qualityGateDecision != Decision.PENDING
+                || (decision != Decision.PASSED && decision != Decision.FAILED)) {
+            throw new IllegalStateException("A decision requires a newly closed run.");
+        }
+        return new TestRun(id, version, status, openedAt, closedAt, items, decision, gateRevision, gateBaselineId);
     }
 
     public TestRunSummary summary() {

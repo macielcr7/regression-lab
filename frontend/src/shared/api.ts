@@ -18,7 +18,18 @@ export class ApiError extends Error {
   }
 }
 
+let csrfToken: string | null = null
+export function setSessionToken(token: string | null) { csrfToken = token }
+
 const errorMessages: Record<string, string> = {
+  GATE_BASELINE_REQUIRED: 'Esta política exige uma rodada de referência. Atualize a política e escolha a referência.',
+  GATE_BASELINE_OPEN: 'Escolha uma rodada encerrada como referência.',
+  GATE_BASELINE_UNAVAILABLE: 'Encerre uma rodada antes de tornar a referência obrigatória.',
+  ACCESS_DENIED: 'Seu perfil não permite esta ação.',
+  AUTHENTICATION_REQUIRED: 'Entre novamente para continuar.',
+  CSRF_INVALID: 'Sessão alterada. Confira sua conta antes de tentar novamente.',
+  IDENTITY_UNAVAILABLE: 'Serviço de acesso indisponível. Tente novamente.',
+
   TEST_CASE_NOT_FOUND: 'Caso de teste não encontrado.',
   TEST_CASE_ARCHIVED: 'Este caso foi arquivado. Abra o catálogo para consultá-lo.',
   TEST_CASE_UNAVAILABLE: 'Alguns casos ficaram indisponíveis. Revise a seleção e tente novamente.',
@@ -53,12 +64,16 @@ export async function apiResponse<T>(path: string, options: RequestInit = {}): P
     headers.set('Content-Type', 'application/json')
   }
 
+  if (csrfToken && options.method && options.method !== 'GET') headers.set('X-CSRF-Token', csrfToken)
   const response = await fetch('/api/v1' + path, { ...options, headers })
   if (!response.ok) {
     const problem: Problem = await response.json().catch(() => ({}))
+    if (path !== '/session' && (response.status === 401 || response.status === 403)) {
+      window.dispatchEvent(new Event('lab:check-session'))
+    }
     throw new ApiError(response.status, problem ?? {})
   }
-  return { data: await response.json() as T, headers: response.headers }
+  return { data: (response.status === 204 ? undefined : await response.json()) as T, headers: response.headers }
 }
 
 export function fieldValidationMessage(error: unknown, field: string): string | undefined {

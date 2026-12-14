@@ -10,10 +10,12 @@ WITH plan(version, days_ago, failed, blocked, pending) AS (
         ('v2.7.0',  2, ARRAY[4],     ARRAY[6], ARRAY[]::integer[]),
         ('v2.8.0',  0, ARRAY[2],     ARRAY[6], ARRAY[9,10])
 ), runs AS (
-    INSERT INTO test_runs (id, version, status, opened_at, closed_at)
+    INSERT INTO test_runs (id, version, status, opened_at, closed_at, gate_revision, gate_decision)
     SELECT gen_random_uuid(), version, CASE WHEN cardinality(pending) > 0 THEN 'OPEN' ELSE 'CLOSED' END,
            now() - days_ago * interval '1 day' - interval '2 hours',
-           CASE WHEN cardinality(pending) = 0 THEN now() - days_ago * interval '1 day' END
+           CASE WHEN cardinality(pending) = 0 THEN now() - days_ago * interval '1 day' END,
+           CASE WHEN cardinality(pending) > 0 THEN 1 END,
+           CASE WHEN cardinality(pending) > 0 THEN 'PENDING' ELSE 'NOT_EVALUATED' END
     FROM plan
     RETURNING id, version, opened_at
 ), cases AS (

@@ -1,0 +1,27 @@
+groups:
+  - name: regression-lab
+    rules:
+      - alert: SourceUnavailable
+        expr: up == 0
+        for: 1m
+        keep_firing_for: 1m
+      - alert: ServiceNotReady
+        expr: regressionlab_ready == 0
+        for: 1m
+        keep_firing_for: 1m
+      - alert: OutboxOverdue
+        expr: regressionlab_imports_outbox_overdue_seconds > 60
+        for: 2m
+        keep_firing_for: 1m
+      - alert: NoConsumer
+        expr: sum(rabbitmq_queue_messages_ready{queue="test-run-imports.process"}) > 0 and sum(rabbitmq_queue_consumers{queue="test-run-imports.process"}) == 0
+        for: 1m
+        keep_firing_for: 1m
+      - alert: DeadLetters
+        expr: rabbitmq_queue_messages{queue="test-run-imports.dlq"} > 0
+        for: 1m
+      - alert: ApiErrors
+        expr: |
+          sum(increase(http_server_requests_seconds_count{uri=~"/api/.*",status=~"5.."}[5m]))
+            / sum(increase(http_server_requests_seconds_count{uri=~"/api/.*"}[5m])) > 0.01
+            and sum(increase(http_server_requests_seconds_count{uri=~"/api/.*"}[5m])) >= 100

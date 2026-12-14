@@ -5,6 +5,7 @@ import dev.regressionlab.testmanagement.infra.messaging.testrunimport.ImportEnve
 import dev.regressionlab.testmanagement.infra.messaging.testrunimport.RabbitImportConsumer;
 import dev.regressionlab.testmanagement.infra.messaging.testrunimport.RabbitImportOutboxPublisher;
 import dev.regressionlab.testmanagement.infra.repository.testrunimport.jdbc.JdbcImportOutbox;
+import dev.regressionlab.testmanagement.infra.telemetry.ImportTracing;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.MeterBinder;
@@ -19,7 +20,9 @@ import org.springframework.amqp.core.QueueBuilder;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.health.actuate.endpoint.HealthEndpoint;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.context.annotation.Bean;
@@ -32,6 +35,14 @@ import tools.jackson.databind.ObjectMapper;
 @Configuration(proxyBeanMethods = false)
 @Profile({"api", "worker"})
 class ImportMessagingConfiguration {
+    @Bean
+    MeterBinder readinessMetrics(ObjectProvider<HealthEndpoint> endpoint) {
+        return registry -> Gauge.builder("regressionlab.ready", endpoint, source -> {
+            var readiness = source.getObject().healthForPath("readiness");
+            return readiness != null && "UP".equals(readiness.getStatus().getCode()) ? 1 : 0;
+        }).strongReference(true).register(registry);
+    }
+
     @Bean
     Declarables importRoutes() {
         DirectExchange processExchange = new DirectExchange(RabbitImportOutboxPublisher.PROCESS_EXCHANGE);
@@ -57,13 +68,17 @@ class ImportMessagingConfiguration {
     static class PublisherConfiguration {
         @Bean
         RabbitImportOutboxPublisher importOutboxPublisher(JdbcImportOutbox outbox, RabbitTemplate template,
-                                                            ImportEnvelopeCodec codec) {
-            return new RabbitImportOutboxPublisher(outbox, template, codec);
+                                                            ImportEnvelopeCodec codec, ImportTracing tracing, MeterRegistry metrics) {
+            return new RabbitImportOutboxPublisher(outbox, template, codec, tracing, metrics);
         }
 
         @Bean
         MeterBinder importOutboxMetrics(JdbcClient jdbc) {
             return registry -> {
+                Gauge.builder("regressionlab.imports.outbox.overdue.seconds", jdbc, client -> client.sql("""
+                        select greatest(0, extract(epoch from statement_timestamp() - min(available_at)))
+                        from outbox_events where published_at is null and available_at <= statement_timestamp()
+                        """).query(Double.class).single()).register(registry);
                 Gauge.builder("regressionlab.imports.outbox.pending", jdbc, client -> client.sql("""
                         select count(*) from outbox_events where published_at is null
                         """).query(Long.class).single()).register(registry);
@@ -81,7 +96,7 @@ class ImportMessagingConfiguration {
         @Bean
         SimpleMessageListenerContainer importListener(ConnectionFactory connectionFactory,
                                                        ProcessTestRunImportUseCase process, ImportEnvelopeCodec codec,
-                                                       MeterRegistry metrics,
+                                                       MeterRegistry metrics, ImportTracing tracing,
                                                        @Value("${regression-lab.import-messaging.recovery-delay}") Duration recoveryDelay) {
             if (recoveryDelay.isZero() || recoveryDelay.isNegative()) {
                 throw new IllegalArgumentException("Import recovery delay must be positive.");
@@ -93,7 +108,7 @@ class ImportMessagingConfiguration {
             listener.setMissingQueuesFatal(false);
             listener.setPossibleAuthenticationFailureFatal(false);
             listener.setRecoveryInterval(recoveryDelay.toMillis());
-            listener.setMessageListener(new RabbitImportConsumer(process, codec, recoveryDelay, metrics));
+            listener.setMessageListener(new RabbitImportConsumer(process, codec, recoveryDelay, metrics, tracing));
             return listener;
         }
 

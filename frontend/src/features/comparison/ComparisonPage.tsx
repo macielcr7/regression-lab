@@ -1,3 +1,4 @@
+import { GatePanel } from '../quality-gates/GatePanel'
 import { ArrowLeftRight, ChevronDown, ExternalLink, Printer, RefreshCw } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
@@ -101,6 +102,7 @@ function Report({ baseline, current }: { baseline: string; current: string }) {
           setPicker(undefined)
           setParams({ baseline, current, [picker]: id })
         }} />}
+      <GatePanel runId={current} baseline={baseline} key={current + baseline} />
       <ComparisonResults comparison={comparison} />
     </>
   )
