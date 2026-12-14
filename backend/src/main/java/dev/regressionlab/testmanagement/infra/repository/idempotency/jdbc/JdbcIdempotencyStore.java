@@ -24,8 +24,8 @@ public class JdbcIdempotencyStore implements IdempotencyStore {
         int inserted;
         try {
             inserted = scoped("""
-                    insert into idempotency_records (method, path, request_key, fingerprint)
-                    values (:method, :path, :key, :fingerprint)
+                    insert into idempotency_records (method, path, request_key, fingerprint, actor_ref)
+                    values (:method, :path, :key, :fingerprint, current_setting('lab.actor'))
                     on conflict (method, path, request_key) do nothing
                     """, key).param("fingerprint", fingerprint).update();
         } catch (DataAccessException error) {
@@ -41,10 +41,14 @@ public class JdbcIdempotencyStore implements IdempotencyStore {
         }
         // Read committed takes a new snapshot after a concurrent reservation finishes.
         return Optional.of(scoped("""
-                select fingerprint, resource_id from idempotency_records
+                select fingerprint, resource_id,
+                       coalesce(actor_ref, 'demo') = current_setting('lab.actor') as same_actor
+                from idempotency_records
                 where method = :method and path = :path and request_key = :key
-                """, key).query((row, number) ->
-                        new Completed(row.getString("fingerprint"), row.getObject("resource_id", UUID.class))).single());
+                """, key).query((row, number) -> {
+                    if (!row.getBoolean("same_actor")) throw ApplicationException.idempotencyKeyReused();
+                    return new Completed(row.getString("fingerprint"), row.getObject("resource_id", UUID.class));
+                }).single());
     }
 
     @Override

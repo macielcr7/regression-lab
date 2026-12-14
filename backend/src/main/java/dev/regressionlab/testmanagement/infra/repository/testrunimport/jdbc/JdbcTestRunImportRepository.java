@@ -9,9 +9,11 @@ import dev.regressionlab.testmanagement.domain.entity.testrunimport.JunitTestRes
 import dev.regressionlab.testmanagement.domain.entity.testrunimport.TestRunImport;
 import dev.regressionlab.testmanagement.domain.entity.testrunimport.TestRunImportEntry;
 import dev.regressionlab.testmanagement.domain.repository.testrunimport.TestRunImportRepository;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -26,6 +28,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -39,9 +43,11 @@ public class JdbcTestRunImportRepository implements TestRunImportRepository, Tes
 
     private final JdbcClient jdbc;
     private final NamedParameterJdbcTemplate batches;
+    private final MeterRegistry metrics;
     private final JsonMapper json;
 
-    public JdbcTestRunImportRepository(JdbcClient jdbc, NamedParameterJdbcTemplate batches, JsonMapper json) {
+    public JdbcTestRunImportRepository(JdbcClient jdbc, NamedParameterJdbcTemplate batches, JsonMapper json, MeterRegistry metrics) {
+        this.metrics = metrics;
         this.jdbc = jdbc;
         this.batches = batches;
         this.json = json;
@@ -51,9 +57,9 @@ public class JdbcTestRunImportRepository implements TestRunImportRepository, Tes
     public void insert(TestRunImport job, UUID eventId, String fingerprint, Input input) {
         jdbc.sql("""
                 insert into test_run_imports
-                    (id, run_id, file_name, build_url, fingerprint, report_xml, expected_revisions,
+                    (requested_by, id, run_id, file_name, build_url, fingerprint, report_xml, expected_revisions,
                      processing_event_id, status, processing_attempts, submitted_at, updated_at)
-                values (:id, :runId, :fileName, :buildUrl, :fingerprint, :xml, cast(:revisions as jsonb),
+                values (current_setting('lab.actor'), :id, :runId, :fileName, :buildUrl, :fingerprint, :xml, cast(:revisions as jsonb),
                         :eventId, :status, :attempts, :submittedAt, :updatedAt)
                 """)
                 .param("id", job.id()).param("runId", job.runId()).param("fileName", job.fileName())
@@ -97,6 +103,15 @@ public class JdbcTestRunImportRepository implements TestRunImportRepository, Tes
                 .param("totals", job.totals() == null ? null : json.writeValueAsString(job.totals()), Types.VARCHAR)
                 .param("errorCode", job.error() == null ? null : job.error().code().name(), Types.VARCHAR)
                 .param("terminal", job.finishedAt() != null).update();
+        if (job.finishedAt() != null) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    metrics.timer("regressionlab.imports.total", "status", job.status().name())
+                            .record(Duration.between(job.submittedAt(), job.finishedAt()));
+                }
+            });
+        }
     }
 
     @Override

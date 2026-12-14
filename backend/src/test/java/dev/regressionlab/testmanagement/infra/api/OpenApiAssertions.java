@@ -59,6 +59,10 @@ final class OpenApiAssertions implements ResultHandler {
             }
         }
 
+        if (response.getStatus() == 204) {
+            assertThat(response.getContentAsByteArray()).isEmpty();
+            return;
+        }
         var mediaType = MediaType.parseMediaType(response.getContentType());
         JsonNode content = definition.path("content").path(mediaType.getType() + "/" + mediaType.getSubtype());
         validate(content.path("schema"), json.readTree(response.getContentAsByteArray()), description);

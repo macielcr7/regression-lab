@@ -43,8 +43,8 @@ class ApiExceptionHandler {
     ResponseEntity<ProblemDetail> application(ApplicationException exception) {
         int status = switch (exception.code()) {
             case TEST_CASE_NOT_FOUND, TEST_RUN_NOT_FOUND, TEST_RUN_IMPORT_NOT_FOUND -> 404;
-            case TEST_CASE_UNAVAILABLE -> 422;
-            case IDEMPOTENCY_KEY_REUSED -> 409;
+            case TEST_CASE_UNAVAILABLE, GATE_BASELINE_OPEN, GATE_BASELINE_REQUIRED -> 422;
+            case IDEMPOTENCY_KEY_REUSED, GATE_BASELINE_UNAVAILABLE -> 409;
             case WRITE_RETRYABLE -> 503;
         };
         ProblemDetail problem = problem(status, exception.code().name(), exception.getMessage());

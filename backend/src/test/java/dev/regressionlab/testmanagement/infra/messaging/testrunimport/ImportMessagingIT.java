@@ -12,6 +12,7 @@ import dev.regressionlab.testmanagement.application.usecase.testrunimport.Proces
 import dev.regressionlab.testmanagement.domain.entity.testrunimport.ImportError;
 import dev.regressionlab.testmanagement.domain.entity.testrunimport.ImportEvent;
 import dev.regressionlab.testmanagement.infra.repository.testrunimport.jdbc.JdbcImportOutbox;
+import dev.regressionlab.testmanagement.infra.telemetry.ImportTracing;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
@@ -45,6 +46,7 @@ import tools.jackson.databind.ObjectMapper;
 @ActiveProfiles("api")
 @Testcontainers
 class ImportMessagingIT {
+    @org.springframework.beans.factory.annotation.Autowired ImportTracing tracing;
     @Container
     private static final PostgreSQLContainer DATABASE = new PostgreSQLContainer("postgres:18.7-alpine");
 
@@ -232,7 +234,7 @@ class ImportMessagingIT {
     }
 
     private SimpleMessageListenerContainer startListener(ProcessTestRunImportUseCase processor) {
-        var consumer = new RabbitImportConsumer(processor, codec, Duration.ofMillis(25), new SimpleMeterRegistry());
+        var consumer = new RabbitImportConsumer(processor, codec, Duration.ofMillis(25), new SimpleMeterRegistry(), tracing);
         var listener = new SimpleMessageListenerContainer(connection);
         listener.setQueueNames(RabbitImportConsumer.PROCESS_QUEUE);
         listener.setPrefetchCount(1);

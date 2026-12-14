@@ -6,7 +6,7 @@ import java.util.UUID;
 public final class ApplicationException extends RuntimeException {
     public enum Code {
         TEST_CASE_NOT_FOUND, TEST_RUN_NOT_FOUND, TEST_RUN_IMPORT_NOT_FOUND, TEST_CASE_UNAVAILABLE,
-        IDEMPOTENCY_KEY_REUSED, WRITE_RETRYABLE
+        IDEMPOTENCY_KEY_REUSED, WRITE_RETRYABLE, GATE_BASELINE_OPEN, GATE_BASELINE_REQUIRED, GATE_BASELINE_UNAVAILABLE
     }
 
     private final Code code;
@@ -40,6 +40,10 @@ public final class ApplicationException extends RuntimeException {
 
     public static ApplicationException writeRetryable() {
         return new ApplicationException(Code.WRITE_RETRYABLE, "Retry with the original key.", List.of());
+    }
+
+    public static ApplicationException baseline(Code code) {
+        return new ApplicationException(code, "Choose a closed reference run.", List.of());
     }
 
     public Code code() {

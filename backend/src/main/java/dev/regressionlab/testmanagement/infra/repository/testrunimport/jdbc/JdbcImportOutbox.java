@@ -2,6 +2,7 @@ package dev.regressionlab.testmanagement.infra.repository.testrunimport.jdbc;
 
 import dev.regressionlab.testmanagement.application.port.ImportOutbox;
 import dev.regressionlab.testmanagement.domain.entity.testrunimport.ImportEvent;
+import dev.regressionlab.testmanagement.infra.telemetry.ImportTracing;
 import java.sql.Types;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -20,10 +21,12 @@ public class JdbcImportOutbox implements ImportOutbox {
 
     @Override
     public void append(ImportEvent event) {
+        ImportTracing.correlate(event.importId(), event.id());
         jdbc.sql("""
-                insert into outbox_events (event_id, import_id, type, processing_attempt, available_at, failure_code)
-                values (:eventId, :importId, :type, :attempt, :availableAt, :failureCode)
+                insert into outbox_events (trace_parent, event_id, import_id, type, processing_attempt, available_at, failure_code)
+                values (:trace, :eventId, :importId, :type, :attempt, :availableAt, :failureCode)
                 """)
+                .param("trace", ImportTracing.parent(), Types.VARCHAR)
                 .param("eventId", event.id())
                 .param("importId", event.importId())
                 .param("type", event.type().name())
@@ -60,7 +63,7 @@ public class JdbcImportOutbox implements ImportOutbox {
                         ImportEvent.Type.valueOf(row.getString("type")),
                         row.getObject("available_at", OffsetDateTime.class).toInstant(),
                         row.getString("failure_code")), token, row.getInt("publish_attempts"),
-                        row.getInt("schema_version")))
+                        row.getInt("schema_version"), row.getString("trace_parent")))
                 .optional();
     }
 
@@ -94,6 +97,6 @@ public class JdbcImportOutbox implements ImportOutbox {
                 .param("token", lease.token());
     }
 
-    public record Lease(ImportEvent event, UUID token, int publishAttempts, int schemaVersion) {
+    public record Lease(ImportEvent event, UUID token, int publishAttempts, int schemaVersion, String traceParent) {
     }
 }

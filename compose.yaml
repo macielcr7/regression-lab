@@ -83,7 +83,7 @@ services:
     ports:
       - "127.0.0.1:${REGRESSION_LAB_WEB_PORT:-3000}:80"
     healthcheck:
-      test: [CMD, wget, -qO, /dev/null, "http://127.0.0.1/api/v1/test-cases?size=1"]
+      test: [CMD, wget, -qO, /dev/null, "http://127.0.0.1/ready"]
       interval: 5s
       timeout: 3s
       retries: 12
