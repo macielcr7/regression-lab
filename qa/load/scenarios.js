@@ -17,8 +17,6 @@ const second = '20000000-0000-4000-8000-000000000002'
 const thresholds = { checks: ['rate==1'], dropped_iterations: ['count==0'] }
 const timings = {}
 const errors = {}
-const unexpected = new Rate('unexpected_http')
-thresholds.unexpected_http = [{ threshold: 'rate<=0.05', abortOnFail: true, delayAbortEval: '30s' }]
 const counts = {}
 const budgets = { search: 300, compare: 300, read_gate: 300, open: 600, result: 600, close: 600,
   upload: 1000, completion: 10000, poll: 0, final_gate: 300 }
@@ -81,7 +79,8 @@ function call(data, name, path, method = 'GET', payload, headers = {}, expected 
   })
   timings[name].add(response.timings.duration)
   errors[name].add(response.status !== expected)
-  unexpected.add(response.status !== expected)
+  // The runner aggregates this anonymous signal across all virtual users.
+  console.log('LAB_HTTP ' + Date.now() + (response.status === expected ? ' 0' : ' 1'))
   if (name === 'poll' && (response.status === 0 || response.status >= 500)) return {}
   ensure(response.status === expected, name + ' HTTP ' + expected)
   return response.json()

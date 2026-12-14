@@ -1,0 +1,63 @@
+rule_files:
+  - ../ops/monitoring/alerts.yaml
+evaluation_interval: 15s
+tests:
+  - name: delays, recovery and scheduled work
+    interval: 15s
+    input_series:
+      - series: 'up{job="lab",instance="worker"}'
+        values: '0x11 1x12'
+      - series: 'regressionlab_ready{instance="api"}'
+        values: '0x11 1x12'
+      - series: 'regressionlab_imports_outbox_overdue_seconds{instance="api"}'
+        values: '61+15x11 0x12'
+      - series: 'regressionlab_imports_outbox_overdue_seconds{instance="scheduled"}'
+        values: '0x24'
+      - series: 'rabbitmq_queue_messages_ready{queue="test-run-imports.process"}'
+        values: '3x11 0x12'
+      - series: 'rabbitmq_queue_consumers{queue="test-run-imports.process"}'
+        values: '0x11 1x12'
+      - series: 'rabbitmq_queue_messages{queue="test-run-imports.dlq"}'
+        values: '1x11 0x12'
+    alert_rule_test:
+      - { alertname: SourceUnavailable, eval_time: 45s, exp_alerts: [] }
+      - { alertname: ServiceNotReady, eval_time: 45s, exp_alerts: [] }
+      - { alertname: NoConsumer, eval_time: 45s, exp_alerts: [] }
+      - { alertname: DeadLetters, eval_time: 45s, exp_alerts: [] }
+      - { alertname: OutboxOverdue, eval_time: 1m45s, exp_alerts: [] }
+      - alertname: SourceUnavailable
+        eval_time: 1m
+        exp_alerts:
+          - exp_labels: { job: lab, instance: worker }
+      - alertname: ServiceNotReady
+        eval_time: 1m
+        exp_alerts:
+          - exp_labels: { instance: api }
+      - alertname: OutboxOverdue
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: { instance: api }
+      - { alertname: NoConsumer, eval_time: 1m, exp_alerts: [{}] }
+      - alertname: DeadLetters
+        eval_time: 1m
+        exp_alerts:
+          - exp_labels: { queue: test-run-imports.dlq }
+      - { alertname: DeadLetters, eval_time: 3m, exp_alerts: [] }
+      - { alertname: NoConsumer, eval_time: 3m45s, exp_alerts: [{}] }
+      - { alertname: NoConsumer, eval_time: 4m, exp_alerts: [] }
+      - { alertname: SourceUnavailable, eval_time: 4m, exp_alerts: [] }
+      - { alertname: ServiceNotReady, eval_time: 4m, exp_alerts: [] }
+      - { alertname: OutboxOverdue, eval_time: 4m, exp_alerts: [] }
+  - name: HTTP errors require enough API traffic and recover after the window
+    interval: 15s
+    input_series:
+      - series: 'http_server_requests_seconds_count{uri="/api/v1/test-runs",status="200"}'
+        values: '0+10x40'
+      - series: 'http_server_requests_seconds_count{uri="/api/v1/test-runs",status="503"}'
+        values: '0+1x12 12x28'
+      - series: 'http_server_requests_seconds_count{uri="/ready",status="503"}'
+        values: '0+500x40'
+    alert_rule_test:
+      - { alertname: ApiErrors, eval_time: 1m, exp_alerts: [] }
+      - { alertname: ApiErrors, eval_time: 3m, exp_alerts: [{}] }
+      - { alertname: ApiErrors, eval_time: 9m, exp_alerts: [] }

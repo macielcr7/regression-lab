@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { InvalidRun, checkIsolation, checkSamples, checkIntegrity } from './verification.mjs'
+import { HttpWindow, InvalidRun, checkIsolation, checkSamples, checkIntegrity } from './verification.mjs'
 
 const marker = 'rlqa-1234567890abcdef'
 function lab() {
@@ -69,4 +69,15 @@ test('reprova resultado duplicado, divergência no banco ou jornada incompleta',
     change(result)
     assert.throws(() => checkIntegrity(result, '0'), assert.AssertionError)
   }
+})
+
+test('avalia 30 segundos de tráfego global com no mínimo 50 respostas e tolerância inclusiva de 5%', () => {
+  const window = new HttpWindow()
+  for (let i = 0; i < 49; i++) assert.equal(window.add(i, i < 3 ? 1 : 0), false)
+  assert.equal(window.add(49, 0), true)
+  assert.equal(window.add(30000, 0), false)
+  for (let i = 0; i < 59; i++) window.add(61000 + i, i < 3 ? 1 : 0)
+  assert.equal(window.add(61001, 0), false)
+  assert.equal(window.add(61060, 1), true)
+  assert.equal(window.add(91060, 0), false)
 })
