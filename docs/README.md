@@ -1,12 +1,12 @@
 # Regression Lab
 
-**Documentação da v0.5 em desenvolvimento** · [Notas das versões](../CHANGELOG.md)
+**Documentação da v0.5.0** · [Notas das versões](../CHANGELOG.md)
 
 O Regression Lab organiza o catálogo e o histórico das rodadas de regressão por versão. Um QA registra execuções manuais, importa resultados automatizados e consulta as instruções usadas na rodada. A demonstração em Docker Compose permite praticar testes de interface, API e automação.
 
-## v0.5 em desenvolvimento
+## v0.5.0
 
-Consulte o [guia de execução](v0.5/getting-started.md), as [mudanças de API](v0.5/api-changes.md), as [verificações](v0.5/qa/verification.md) e o [planejamento aprovado](v0.5/README.md). A v0.4.0 permanece disponível como versão publicada.
+Consulte o [guia de execução](v0.5/getting-started.md), as [mudanças de API](v0.5/api-changes.md), as [verificações](v0.5/qa/verification.md) e o [planejamento aprovado](v0.5/README.md). [Resultados da homologação e arquivos da v0.5.0](https://github.com/macielcr7/regression-lab/releases/tag/v0.5.0).
 
 ## v0.4.0
 

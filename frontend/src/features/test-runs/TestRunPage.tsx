@@ -23,7 +23,7 @@ export function TestRunPage() {
   const [choosingBaseline, setChoosingBaseline] = useState(false)
   const { state: locationState, hash } = useLocation() as { state: { backTo?: string } | null; hash: string }
   const load = useCallback((signal: AbortSignal) => testRunsApi.get(runId, signal), [runId])
-  const { state, retry, replace } = useResource(load)
+  const { state, retry, replace } = useResource(load, { preserveDraft: true })
   const [editing, setEditing] = useState<string>()
   const [saving, setSaving] = useState(false)
   const [confirmation, setConfirmation] = useState(false)

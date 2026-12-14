@@ -100,6 +100,8 @@ jobs:
       - run: npm exec -- playwright install --with-deps chromium
         working-directory: frontend
       - run: node --test qa/quality-gate.test.mjs
+      - name: Verificar disparo e recuperação dos alertas
+        run: docker run --rm --network none --entrypoint /bin/promtool -v "$PWD/qa:/lab/qa:ro" -v "$PWD/ops/monitoring:/lab/ops/monitoring:ro" prom/prometheus:v3.10.0 test rules /lab/qa/alerts.test.yaml
       - run: node ops/lab-env.mjs
       - run: docker compose --env-file .env.local -p regression-lab-access -f compose.yaml -f compose.auth.yaml -f compose.observability.yaml up -d --build --wait --wait-timeout 240
       - run: docker compose --env-file .env.local -p regression-lab-access -f compose.yaml -f compose.auth.yaml -f compose.observability.yaml exec -T prometheus promtool check config /etc/prometheus/prometheus.yml

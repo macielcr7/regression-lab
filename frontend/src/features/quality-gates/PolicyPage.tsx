@@ -19,7 +19,7 @@ const controls = [
 ] as const
 
 export function PolicyPage() {
-  const { state, retry, replace } = useResource(getPolicy)
+  const { state, retry, replace } = useResource(getPolicy, { preserveDraft: true })
   const manage = usePermission('MANAGE_POLICY')
   const [draft, setDraft] = useState<Policy>()
   const [conflict, setConflict] = useState(false)

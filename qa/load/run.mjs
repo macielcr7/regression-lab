@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { InvalidRun, checkIsolation, checkSamples, checkIntegrity } from './verification.mjs'
+import { createInterface } from 'node:readline'
+import { HttpWindow, InvalidRun, checkIsolation, checkSamples, checkIntegrity } from './verification.mjs'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -76,14 +77,24 @@ function resources() {
 
 async function phase(name) {
   console.log('k6', name, profile)
+  const window = new HttpWindow()
+  let exceeded = false
   const result = await new Promise((resolve, reject) => {
     const process = spawn('docker', [...args, 'run', '--rm', '--no-deps', '-e', 'LAB_PHASE=' + name,
-      '-e', 'LAB_PROFILE=' + profile, 'k6', 'run', '--quiet', '/suite/scenarios.js'],
+      '-e', 'LAB_PROFILE=' + profile, 'k6', 'run', '--quiet', '--log-format=raw', '/suite/scenarios.js'],
       { cwd, env, timeout: remaining((name === 'measure' ? 370 : 120) * 1000) })
     let stdout = ''
     let stderr = ''
     process.stdout.on('data', chunk => { stdout += chunk })
-    process.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4096) })
+    createInterface({ input: process.stderr }).on('line', line => {
+      const match = /^LAB_HTTP (\d+) ([01])$/.exec(line)
+      if (!match) {
+        stderr = (stderr + line + '\n').slice(-4096)
+      } else if (!exceeded && window.add(Number(match[1]), Number(match[2]))) {
+        exceeded = true
+        process.kill('SIGTERM')
+      }
+    })
     process.on('error', reject)
     const timer = name === 'measure' && setInterval(() => {
       try { report.resources.push(resources()) } catch { report.missingResourceSample = true }
@@ -93,6 +104,7 @@ async function phase(name) {
       resolve({ status, stdout, stderr })
     })
   })
+  if (exceeded) throw new Error('Unexpected responses above 5% in a 30s window at ' + name)
   const raw = result.stdout?.split('\n').find(line => line.startsWith('LAB_RESULT '))
   if (raw) report[name] = JSON.parse(raw.slice(11))
   if (result.status === null || !raw) throw new InvalidRun('Incomplete metrics at ' + name)
@@ -102,6 +114,9 @@ async function phase(name) {
     console.error(codes.slice(0, 3).map(line => line.replace(/[a-z0-9_.-]{26,}/gi, '[redacted]')))
     throw new Error('k6 failed at ' + name + ' (exit ' + result.status + ')')
   }
+  const requests = Object.entries(report[name]).filter(([key]) => key.startsWith('error_'))
+    .reduce((sum, [, value]) => sum + value.passes + value.fails, 0)
+  if (!requests || requests !== window.total) throw new InvalidRun('Incomplete HTTP monitoring at ' + name)
 }
 
 let started = false

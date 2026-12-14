@@ -83,7 +83,9 @@ As quatro leituras por serviço indicaram 34,49 MiB a mais na soma da API e do w
 
 O tempo até a conclusão inclui consultas a cada segundo. A execução atingiu as metas locais e ocorreu antes dos últimos ajustes na consulta de disponibilidade para login, na interface e no verificador dos ensaios. A carga usou credenciais de serviço. Os números descrevem a estação durante o desenvolvimento.
 
-## Antes da publicação
+## Pendências registradas no desenvolvimento
+
+O [relatório anexo à v0.5.0](https://github.com/macielcr7/regression-lab/releases/tag/v0.5.0) reúne a verificação do candidato e os resultados dos ensaios em executor exclusivo.
 
 1. Fixar o candidato e executar a esteira no GitHub, a [matriz de testes](test-plan.md) e os ensaios operacionais pendentes na mesma revisão.
 2. Registrar em executor dedicado os pilotos e três repetições válidas com monitoramento. Publicar mediana e pior p95 por operação, dados do ambiente, histórico completo de tentativas e evidências de integridade conforme o [plano de carga](load-test-plan.md).

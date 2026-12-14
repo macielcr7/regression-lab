@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Regression Lab API
-  version: 0.5.0-dev
+  version: 0.5.0
   description: >
     A seção security representa o modo OIDC.
     No modo DEMO local, as operações de negócio dispensam credenciais e CSRF.

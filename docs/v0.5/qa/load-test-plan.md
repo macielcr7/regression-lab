@@ -31,7 +31,7 @@ As taxas são de **iterações**, cada uma com várias requisições. Usar o [mo
 
 Permitir até 45 s para completar iterações iniciadas antes do fim da janela, sem iniciar outras. Depois, observar até 60 s de drenagem. Limitar a execução completa de uma repetição a 10 min. Interromper antecipadamente se houver perda de isolamento, erro de integridade, falha de credencial ou mais de 5% de erros inesperados por 30 s com ao menos 50 requisições. Guardar motivo e diagnóstico antes da limpeza.
 
-O roteiro de desenvolvimento aborta ao detectar falha de autenticação, resposta de negócio incorreta ou perda de integridade. Para erros transitórios de consulta, o k6 avalia a proporção acumulada de erros após 30 s. A janela móvel de 30 s com mínimo de 50 requisições ainda precisa ser validada antes da qualificação. O verificador recusa amostras incompletas e aplica os limites por operação ao fim da execução.
+O gerador interrompe o teste se detectar falha de autenticação ou resposta de negócio incorreta. Para monitorar os erros transitórios, cada usuário virtual informa apenas o instante e um sinal de sucesso ou erro. O processo controlador agrega a janela móvel global de 30 s e confere o total desses sinais com os contadores do k6. O verificador recusa amostras incompletas e aplica os limites por operação e as verificações de integridade.
 
 ## Aprovação do ensaio
 
@@ -58,6 +58,8 @@ As contagens são diferenças em relação à fotografia inicial. Conferir tamb�
 Aplicar [limiares do k6](https://grafana.com/docs/k6/latest/using-k6/thresholds/) e uma verificação de integridade separada. Resultados inválidos e reprovados encerram a verificação sem sucesso. Agrupar por jornada e nome estável da operação. O polling não entra no grupo de consultas de referência. Exigir amostras para todos os grupos e impedir que a ausência de uma métrica produza aprovação.
 
 ## Calibração e evidências
+
+O workflow manual [Homologação de carga](../../../.github/workflows/qualification.yaml) executa os dois pilotos e as três medições em sequência na mesma máquina Ubuntu, com volumes novos em cada chamada. Selecione a revisão candidata e guarde o artefato `qualification-results` mesmo se uma etapa falhar. O arquivo `runner.txt` identifica o commit, a árvore de arquivos e os recursos disponíveis. A aprovação exige a revisão dos cinco resultados e do ambiente.
 
 1. Antes de fixar os limites, realizar um piloto com a instrumentação desligada e outro com a coleta habilitada a 10%. Manter a mesma massa e recursos. Relatar o custo relativo de p95, CPU e memória.
 2. Registrar os limites acordados e a justificativa de ajustes antes de qualificar a versão. Um resultado ruim não autoriza relaxar a meta no próprio ensaio.

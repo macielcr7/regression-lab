@@ -2,6 +2,29 @@ import assert from 'node:assert/strict'
 
 export class InvalidRun extends Error {}
 
+export class HttpWindow {
+  #events = []
+  #errors = 0
+  #latest = 0
+  total = 0
+
+  add(time, error) {
+    this.total++
+    this.#latest = Math.max(time, this.#latest)
+    const first = this.#latest - 30000
+    while (this.#events.length && this.#events[0].time <= first) {
+      this.#errors -= this.#events.shift().error
+    }
+    // Different VUs can flush adjacent samples out of order.
+    if (time > first) {
+      const index = this.#events.findLastIndex(event => event.time <= time)
+      this.#events.splice(index + 1, 0, { time, error })
+      this.#errors += error
+    }
+    return this.#events.length >= 50 && this.#errors * 20 > this.#events.length
+  }
+}
+
 function requireCondition(condition, reason) {
   if (!condition) throw new InvalidRun(reason)
 }

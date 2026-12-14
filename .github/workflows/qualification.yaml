@@ -1,0 +1,54 @@
+name: Homologação de carga
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qualification:
+    name: Pilotos e três medições no mesmo executor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+      - name: Registrar ambiente
+        run: |
+          mkdir -p qa/load/results
+          {
+            git rev-parse HEAD
+            git rev-parse 'HEAD^{tree}'
+            uname -smr
+            grep PRETTY_NAME /etc/os-release
+            lscpu | grep -E '^(CPU\(s\)|Model name|Thread\(s\) per core):'
+            grep -E '^(MemTotal|MemAvailable):' /proc/meminfo
+            df -h --output=fstype,size,avail .
+            docker version --format '{{.Server.Version}}'
+            docker compose version
+          } | tee qa/load/results/runner.txt
+          test -z "$(git status --porcelain)"
+      - name: Piloto sem monitoramento
+        run: node qa/load/run.mjs smoke
+      - name: Piloto com monitoramento
+        run: node qa/load/run.mjs smoke --monitor
+      - name: Referência 1
+        run: node qa/load/run.mjs reference --monitor
+      - name: Referência 2
+        run: node qa/load/run.mjs reference --monitor
+      - name: Referência 3
+        run: node qa/load/run.mjs reference --monitor
+      - name: Preservar todas as tentativas
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: qualification-results
+          path: |
+            qa/load/results/runner.txt
+            qa/load/results/*.json
+          if-no-files-found: error

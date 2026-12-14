@@ -28,7 +28,7 @@ export function CaseFormPage() {
 function EditCase({ caseId, backTo }: { caseId: string; backTo: string }) {
   const edit = usePermission('EDIT_CATALOG')
   const load = useCallback((signal: AbortSignal) => testCasesApi.get(caseId, signal), [caseId])
-  const { state, retry } = useResource(load)
+  const { state, retry } = useResource(load, { preserveDraft: true })
   if (state.status === 'loading') return <Loading />
   if (state.status === 'error') {
     return <ErrorNotice retry={retry}>{getErrorMessage(state.error, 'Não foi possível carregar o caso.')}</ErrorNotice>

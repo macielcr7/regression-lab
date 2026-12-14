@@ -1,6 +1,6 @@
 # Arquitetura e migração da v0.5
 
-**Arquitetura da v0.5 em desenvolvimento.** Preservar o monorepo, Java 21, Spring Boot, React com TypeScript, PostgreSQL, RabbitMQ e os dois processos atuais. O contexto `testmanagement` continua responsável pela execução e pela qualidade das rodadas.
+**Arquitetura da v0.5.0.** Preservar o monorepo, Java 21, Spring Boot, React com TypeScript, PostgreSQL, RabbitMQ e os dois processos atuais. O contexto `testmanagement` continua responsável pela execução e pela qualidade das rodadas.
 
 ## Fronteiras
 
