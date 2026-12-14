@@ -1,5 +1,12 @@
 # Notas da versão
 
+## Em desenvolvimento · v0.5.0
+
+- Parecer por rodada com política versionada, referência, contagem de regressões e integração com a esteira de entrega.
+- Modo de acesso protegido com perfis, identidade de serviço, proteção CSRF e autoria das gravações. O modo local permanece disponível.
+- Rastreamento das importações do HTTP ao worker, painéis e alertas opcionais. O ensaio com k6 confere latência e integridade dos resultados.
+- Migrações V8 a V10. Rodadas encerradas anteriormente ficam sem avaliação. Revise o [guia de atualização](docs/v0.5/operations-plan.md) antes de migrar.
+
 ## v0.4.0
 
 - Comparação por caso entre duas rodadas, com regressões, recuperações, alterações de escopo e acesso direto às tentativas. A impressão respeita o filtro do relatório.
