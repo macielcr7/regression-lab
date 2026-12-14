@@ -13,7 +13,7 @@ import { importsApi, importUrl } from './importsApi'
 export function ImportFormPage() {
   const { runId = '' } = useParams()
   const load = useCallback((signal: AbortSignal) => testRunsApi.get(runId, signal), [runId])
-  const { state, retry } = useResource(load)
+  const { state, retry } = useResource(load, { preserveDraft: true })
   const back = <BackLink to={'/runs/' + runId}>Rodada</BackLink>
   if (state.status === 'loading') return <>{back}<Loading /></>
   if (state.status === 'error') return <>{back}<ErrorNotice retry={retry}>{getErrorMessage(state.error, 'Não foi possível carregar a rodada.')}</ErrorNotice></>

@@ -144,6 +144,10 @@ test('um conflito de política conserva o rascunho e permite adotar a revisão m
   })
   expect(changed.status()).toBe(200)
   try {
+    await page.context().clearCookies()
+    await page.evaluate(() => window.dispatchEvent(new Event('lab:check-session')))
+    await restore(page, 'admin')
+    await expect(field).toHaveValue('93')
     await page.getByRole('button', { name: 'Aplicar às próximas rodadas' }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Aplicar às próximas rodadas' }).click()
     await expect(page.getByRole('alert')).toContainText('Outra revisão')
@@ -151,7 +155,8 @@ test('um conflito de política conserva o rascunho e permite adotar a revisão m
     await page.getByRole('button', { name: 'Usar revisão atual' }).click()
     await expect(field).toHaveValue(String(minPassPercent))
   } finally {
-    expect((await page.request.put(policy, { headers: { ...headers, 'If-Match': changed.headers().etag },
+    const renewed = (await page.request.get(session)).headers()['x-csrf-token']
+    expect((await page.request.put(policy, { headers: { 'X-CSRF-Token': renewed, 'If-Match': changed.headers().etag },
       data: original })).ok()).toBe(true)
   }
 })
@@ -163,20 +168,77 @@ test('reautentica sem enviar rascunhos e descarta dados quando a conta muda', as
   await field.fill('rascunho-local')
   let writes = 0
   page.on('request', r => { if (r.method() === 'POST' && r.url().endsWith(runs)) writes++ })
-  for (const role of ['tester', 'admin']) {
+  for (const role of ['tester', 'admin'] as const) {
     await page.context().clearCookies()
     await page.evaluate(() => window.dispatchEvent(new Event('lab:check-session')))
-    await expect(page.getByText('Sessão expirada')).toBeVisible()
-    const popup = page.waitForEvent('popup')
-    await page.getByRole('button', { name: 'Entrar com a conta da equipe' }).click()
-    const loginPage = await popup
-    await loginPage.locator('#username').waitFor()
-    expect(new URL(loginPage.url()).origin).toBe(provider)
-    await loginPage.locator('#username').fill(role)
-    await loginPage.locator('#password').fill(process.env['RL_' + role.toUpperCase() + '_PASSWORD']!)
-    await loginPage.locator('#kc-login').click()
+    await restore(page, role)
     await expect(field).toBeVisible()
     await expect(field).toHaveValue(role === 'tester' ? 'rascunho-local' : '')
     expect(writes).toBe(0)
   }
+})
+
+async function restore(page: Page, role: keyof typeof permissions) {
+  await expect(page.getByText('Sessão expirada')).toBeVisible()
+  const popup = page.waitForEvent('popup')
+  await page.getByRole('button', { name: 'Entrar com a conta da equipe' }).click()
+  const loginPage = await popup
+  await loginPage.locator('#username').waitFor()
+  expect(new URL(loginPage.url()).origin).toBe(provider)
+  await loginPage.locator('#username').fill(role)
+  await loginPage.locator('#password').fill(process.env['RL_' + role.toUpperCase() + '_PASSWORD']!)
+  await loginPage.locator('#kc-login').click()
+}
+
+test('mantém a edição e o XML após perda da sessão sem reenviar até a confirmação', async ({ page }) => {
+  const headers = await login(page, 'tester')
+  const created = await page.request.post(runs, {
+    headers: { ...headers, 'Idempotency-Key': randomUUID() }, data: { version: 'resume-' + randomUUID(), caseIds },
+  })
+  expect(created.status()).toBe(201)
+  const id = (await created.json()).id
+  const writes: number[] = []
+  page.on('response', response => {
+    const path = new URL(response.url()).pathname
+    if (response.request().method() === 'PUT' && path === '/api/v1/test-cases/' + caseIds[0]
+        || response.request().method() === 'POST' && path === runs + '/' + id + '/imports') {
+      writes.push(response.status())
+    }
+  })
+  await page.goto('/test-cases/' + caseIds[0] + '/edit')
+  const title = page.getByLabel('Título', { exact: true })
+  await title.fill('Rascunho privado')
+  await page.context().clearCookies()
+  await page.getByRole('button', { name: 'Salvar caso' }).click()
+  await restore(page, 'tester')
+  await expect(title).toHaveValue('Rascunho privado')
+  expect(writes).toEqual([401])
+  await page.context().clearCookies()
+  await page.evaluate(() => window.dispatchEvent(new Event('lab:check-session')))
+  await restore(page, 'admin')
+  await expect(title).toBeVisible()
+  await expect(title).not.toHaveValue('Rascunho privado')
+
+  await page.goto('/runs/' + id + '/imports/new')
+  const file = page.getByLabel('Arquivo JUnit XML')
+  const submit = page.getByRole('button', { name: 'Importar resultados' })
+  await file.setInputFiles({ name: 'resume.xml', mimeType: 'application/xml', buffer: await readFile(fixture) })
+  await page.context().clearCookies()
+  await submit.click()
+  await restore(page, 'admin')
+  await expect(page.getByText('resume.xml', { exact: true })).toBeVisible()
+  expect(writes).toEqual([401, 401])
+  await page.context().clearCookies()
+  await page.evaluate(() => window.dispatchEvent(new Event('lab:check-session')))
+  await restore(page, 'tester')
+  await expect(file).toBeVisible()
+  await expect(file).toHaveValue('')
+  await expect(page.getByText('resume.xml', { exact: true })).toHaveCount(0)
+  await file.setInputFiles({ name: 'confirmed.xml', mimeType: 'application/xml', buffer: await readFile(fixture) })
+  await submit.click()
+  await expect.poll(() => writes).toEqual([401, 401, 202])
+  await expect.poll(async () => {
+    const list = await page.request.get(runs + '/' + id + '/imports')
+    return (await list.json()).items.map((item: { status: string }) => item.status)
+  }, { timeout: 20000 }).toEqual(['COMPLETED'])
 })
