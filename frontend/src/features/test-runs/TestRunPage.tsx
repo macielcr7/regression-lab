@@ -1,8 +1,10 @@
+import { CloseReview, GatePanel } from '../quality-gates/GatePanel'
+import { usePermission } from '../session/access'
 import { GitCompareArrows, LockKeyhole, NotebookPen } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { getErrorMessage } from '../../shared/api'
-import { BackLink, ConfirmDialog, Empty, ErrorNotice, Loading, PageHeading } from '../../shared/components'
+import { BackLink, Empty, ErrorNotice, Loading, PageHeading } from '../../shared/components'
 import { formatDate } from '../../shared/format'
 import { useResource } from '../../shared/useResource'
 import { RunPicker } from '../comparison/RunPicker'
@@ -17,6 +19,7 @@ import type { ResultInput } from './testRunsApi'
 export function TestRunPage() {
   const { runId = '' } = useParams()
   const navigate = useNavigate()
+  const execute = usePermission('EXECUTE_RUN')
   const [choosingBaseline, setChoosingBaseline] = useState(false)
   const { state: locationState, hash } = useLocation() as { state: { backTo?: string } | null; hash: string }
   const load = useCallback((signal: AbortSignal) => testRunsApi.get(runId, signal), [runId])
@@ -41,7 +44,7 @@ export function TestRunPage() {
   const run = state.data
   const items = run.items.filter((item) => !filter || item.status === filter)
   const open = run.status === 'OPEN'
-  const canClose = open && run.summary.pending === 0 && !saving && !editing && !closing
+  const canClose = execute && open && run.summary.pending === 0 && !saving && !editing && !closing
 
   async function record(itemId: string, input: ResultInput, revision: string, key: string) {
     replace(await testRunsApi.record(runId, itemId, input, revision, key))
@@ -80,7 +83,7 @@ export function TestRunPage() {
             onClick={() => setChoosingBaseline(true)}>
             <GitCompareArrows size={17} aria-hidden="true" />Comparar
           </button>
-          {open && <button className="button primary" disabled={!canClose} onClick={() => setConfirmation(true)}
+          {open && execute && <button className="button primary" disabled={!canClose} onClick={() => setConfirmation(true)}
             aria-describedby={run.summary.pending > 0 ? 'pending-description' : undefined}>
             <LockKeyhole size={17} aria-hidden="true" />{closing ? 'Encerrando…' : 'Encerrar rodada'}
           </button>}
@@ -100,7 +103,8 @@ export function TestRunPage() {
         <RunTotals summary={run.summary} />
         {open && run.summary.pending > 0 && <p id="pending-description" className="muted summary-note">Resolva todos os itens para encerrar a rodada.</p>}
       </section>
-      <ImportList runId={runId} open={open} />
+      <GatePanel runId={runId} key={JSON.stringify([run.status, run.items.map(item => item.attemptCount)])} />
+      <ImportList runId={runId} open={open && execute} />
       <section className="items-section" aria-labelledby="run-items">
         <div className="section-heading">
           <h2 id="run-items">Casos da rodada <span className="section-count">{items.length}</span></h2>
@@ -123,7 +127,7 @@ export function TestRunPage() {
                 <h3>{item.position}. {item.title}</h3>
                 <ResultBadge status={item.status} />
               </div>
-              {open && editing !== item.id && <button type="button" className="button secondary"
+              {open && execute && editing !== item.id && <button type="button" className="button secondary"
                 aria-label={(item.status === 'PENDING' ? 'Registrar resultado de ' : 'Registrar nova tentativa de ') + item.title}
                 disabled={!!editing || saving || closing} onClick={() => setEditing(item.id)}>
                 <NotebookPen size={16} aria-hidden="true" />{item.status === 'PENDING' ? 'Registrar resultado' : 'Registrar nova tentativa'}
@@ -152,10 +156,7 @@ export function TestRunPage() {
           </article>
         ))}
       </section>
-      {confirmation && <ConfirmDialog title="Encerrar esta rodada?" confirmLabel="Confirmar encerramento"
-        onCancel={() => setConfirmation(false)} onConfirm={close}>
-        A rodada ficará disponível no histórico em modo de consulta.
-      </ConfirmDialog>}
+      {confirmation && <CloseReview runId={runId} cancel={() => setConfirmation(false)} confirm={close} />}
     </>
   )
 }

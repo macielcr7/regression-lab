@@ -18,6 +18,7 @@ const errorLabels: Record<string, string> = {
 }
 
 export function ImportDetailPage() {
+  const [copy, setCopy] = useState('')
   const { runId = '', importId = '' } = useParams()
   const load = useCallback((signal: AbortSignal) => importsApi.get(runId, importId, signal), [runId, importId])
   const { state, retry, replace } = useResource(load)
@@ -69,7 +70,11 @@ export function ImportDetailPage() {
   const item = state.data
   return <>
     {back}
-    <PageHeading title="Detalhe da importação" />
+    <PageHeading title="Detalhe da importação" action={<button type="button" className="button secondary" onClick={async () => {
+      try { await navigator.clipboard.writeText(importId); setCopy('Código copiado.') }
+      catch { setCopy('Selecione o código para copiar.') }
+    }}>Copiar código da importação</button>} />
+    {copy && <p role="status">{copy} <code className="select-id">{importId}</code></p>}
     {pollError && <ErrorNotice retry={() => { setPollError(false); retry() }}>Não foi possível atualizar o estado. A consulta será repetida.</ErrorNotice>}
     <section className="panel import-detail" aria-label="Estado da importação">
       <div className="section-heading"><h2>{item.fileName}</h2><div role="status" aria-live="polite"><ImportBadge status={item.status} /></div></div>

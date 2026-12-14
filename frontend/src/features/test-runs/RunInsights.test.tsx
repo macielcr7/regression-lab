@@ -11,7 +11,7 @@ afterEach(() => vi.restoreAllMocks())
 
 function runs(summary: RunSummary, count: number): RunOverview[] {
   return Array.from({ length: count }, (_, i) => ({
-    id: String(i), version: 'v' + (count - i), summary, status: 'OPEN',
+    id: String(i), version: 'v' + (count - i), summary, status: 'OPEN', qualityGateDecision: 'PENDING',
     openedAt: '2026-01-15T13:00:00Z', closedAt: null,
   }))
 }

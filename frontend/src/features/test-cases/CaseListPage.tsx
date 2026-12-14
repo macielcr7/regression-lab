@@ -1,3 +1,4 @@
+import { usePermission } from '../session/access'
 import { ChevronRight, FileCheck2, Plus } from 'lucide-react'
 import { useCallback } from 'react'
 import { Link, useLocation } from 'react-router-dom'
@@ -13,6 +14,7 @@ const filters = ['ACTIVE', 'ARCHIVED'] as const
 const labels = { ACTIVE: 'Ativos', ARCHIVED: 'Arquivados' }
 
 export function CaseListPage() {
+  const write = usePermission('EDIT_CATALOG')
   const { status, page, setStatus, setPage, searchText, setSearchText } = useListParams('ACTIVE', filters)
   const query = useDebouncedSearch(searchText)
   const { search } = useLocation()
@@ -22,7 +24,7 @@ export function CaseListPage() {
   return (
     <>
       <PageHeading title="Casos de teste"
-        action={<Link to="/test-cases/new" className="button primary"><Plus size={18} aria-hidden="true" />Novo caso</Link>} />
+        action={write && <Link to="/test-cases/new" className="button primary"><Plus size={18} aria-hidden="true" />Novo caso</Link>} />
       <div className="list-toolbar">
         <div className="filters" role="group" aria-label="Estado do caso">
           {filters.map((filter) => (

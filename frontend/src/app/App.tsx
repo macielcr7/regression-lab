@@ -1,5 +1,5 @@
 import { BookOpen, ClipboardList, FlaskConical, GitCompareArrows, Layers3, Moon, Sun } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { ImportDetailPage } from '../features/imports/ImportDetailPage'
 import { ImportFormPage } from '../features/imports/ImportFormPage'
@@ -9,6 +9,9 @@ import { NewRunPage } from '../features/test-runs/NewRunPage'
 import { RunListPage } from '../features/test-runs/RunListPage'
 import { TestRunPage } from '../features/test-runs/TestRunPage'
 import { ComparisonPage } from '../features/comparison/ComparisonPage'
+import { Account } from '../features/session/Session'
+import { SessionContext, usePermission } from '../features/session/access'
+import { PolicyPage } from '../features/quality-gates/PolicyPage'
 import { Modal } from '../shared/components'
 
 const themeKey = 'regression-lab-theme'
@@ -22,6 +25,11 @@ function readTheme() {
 }
 
 export function App() {
+  const canRun = usePermission('EXECUTE_RUN')
+  const canEdit = usePermission('EDIT_CATALOG')
+  const access = useContext(SessionContext)
+  const denied = <section className="empty"><h1>Acesso restrito</h1><p>Seu perfil não permite esta ação.</p>
+    <Link to="/runs">Voltar para rodadas</Link></section>
   const { pathname, hash } = useLocation()
   const [guide, setGuide] = useState(false)
   const [dark, setDark] = useState(readTheme)
@@ -54,6 +62,7 @@ export function App() {
             <NavLink to="/compare"><GitCompareArrows size={17} aria-hidden="true" />Comparar</NavLink>
           </nav>
           <div className="topbar-tools">
+            <Account />
             <button type="button" className="tool-button" aria-label="Guia rápido" onClick={() => setGuide(true)}>
               <BookOpen size={17} aria-hidden="true" /><span>Guia rápido</span>
             </button>
@@ -65,16 +74,20 @@ export function App() {
         </div>
       </header>
       <main id="main" tabIndex={-1} className="frame main-content" key={pathname}>
+        {access?.mode === 'DEMO' && <div className="demo-access">
+          <span>Demonstração local · acesso livre</span><Link to="/policy">Política de qualidade</Link>
+        </div>}
         <Routes>
+          <Route path="/policy" element={<PolicyPage />} />
           <Route index element={<Navigate to="/runs" replace />} />
           <Route path="/runs" element={<RunListPage />} />
           <Route path="/compare" element={<ComparisonPage />} />
-          <Route path="/runs/new" element={<NewRunPage />} />
+          <Route path="/runs/new" element={canRun ? <NewRunPage /> : denied} />
           <Route path="/runs/:runId" element={<TestRunPage />} />
-          <Route path="/runs/:runId/imports/new" element={<ImportFormPage />} />
+          <Route path="/runs/:runId/imports/new" element={canRun ? <ImportFormPage /> : denied} />
           <Route path="/runs/:runId/imports/:importId" element={<ImportDetailPage />} />
           <Route path="/test-cases" element={<CaseListPage />} />
-          <Route path="/test-cases/new" element={<CaseFormPage />} />
+          <Route path="/test-cases/new" element={canEdit ? <CaseFormPage /> : denied} />
           <Route path="/test-cases/:caseId/edit" element={<CaseFormPage />} />
           <Route path="*" element={
             <section className="empty">

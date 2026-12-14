@@ -1,0 +1,65 @@
+.access-page { min-height: 100dvh; display: grid; place-items: center; padding: 1rem; }
+.access-card { width: min(100%, 26rem); padding: clamp(1.5rem, 6vw, 2.5rem); text-align: center; }
+.access-card .brand-icon { margin: auto; width: 3rem; height: 3rem; }
+.access-card h1 { font-size: 1.55rem; }
+.access-card p { margin: 1rem 0 1.5rem; }
+.access-card .eyebrow { color: var(--accent-ink); font-size: .88rem; font-weight: 700; }
+.access-card .button { width: 100%; }
+.account-tool span { overflow: hidden; max-width: 8rem; white-space: nowrap; text-overflow: ellipsis; }
+.demo-access, .gate-evidence, .gate-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; color: var(--muted); font-size: .8rem; }
+.demo-access { justify-content: space-between; margin: -.6rem 0 1.2rem; font-weight: 530; }
+.demo-access span::before { content: ''; display: inline-block; width: .48rem; height: .48rem; background: var(--chart-ink); border-radius: 50%; margin-right: .45rem; vertical-align: .06em; }
+.demo-access a, .gate-panel a { color: var(--accent-ink); font-weight: 600; text-underline-offset: .2em; }
+.run-decision { display: grid; justify-items: start; gap: .28rem; }
+.decision { display: inline-flex; align-items: center; gap: .28rem; color: var(--muted); font-size: .75rem; font-weight: 550; }
+.decision.PASSED, .gate-rule.PASSED svg { color: var(--positive-ink); }
+.decision.FAILED, .gate-rule.FAILED svg { color: var(--negative-ink); }
+.decision.PENDING { color: var(--accent-ink); }
+.gate-panel { margin: 1rem 0; padding: clamp(1rem, 2vw, 1.4rem); break-inside: avoid; }
+.gate-panel h2 { display: flex; align-items: center; gap: .5rem; }
+.gate-panel .section-heading { flex-wrap: wrap; margin-bottom: .25rem; }
+.gate-panel .decision { font-size: .87rem; }
+.gate-meta .text-button { font-size: inherit; margin-left: auto; }
+.gate-grid { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); margin: 1rem 0; gap: .65rem; }
+.gate-rule { padding: .8rem 1rem; background: var(--subtle); border-radius: .7rem; }
+.gate-rule.FAILED { background: var(--negative-bg); }
+.gate-rule.FAILED dd strong { color: var(--negative-ink); }
+.gate-rule dt { font-weight: 600; font-size: .82rem; }
+.gate-rule dd { display: flex; align-items: center; justify-content: space-between; font-size: .76rem; color: var(--muted); margin: .18rem 0 0; }
+.gate-rule strong { color: var(--ink); font-size: 1.24rem; letter-spacing: -.03em; }
+.gate-evidence { gap: .65rem 1.3rem; }
+.gate-evidence a { margin-left: auto; }
+.gate-fields { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1rem; margin: 1.25rem 0; }
+.gate-fields label { display: grid; gap: .35rem; font-size: .86rem; }
+.policy-conflict { background: var(--warning-bg); color: var(--warning-ink); padding: 1rem; border-radius: .7rem; }
+.gate-binding .actions { justify-content: start; }
+.policy-editor { max-width: 52rem; }
+.policy-editor .actions { flex-wrap: wrap; }
+.policy-summary, .policy-editor p, .legacy-note { font-size: .875rem; margin: .7rem 0 1rem; }
+.select-id { user-select: all; overflow-wrap: anywhere; }
+@media (max-width: 70rem) {
+  .topbar-tools .account-tool span { display: none; }
+}
+@media (max-width: 54rem) {
+  .gate-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .gate-rule:last-child { grid-column: span 2; }
+  .gate-fields { grid-template-columns: 1fr; }
+  .topbar-tools .tool-button { padding: .35rem; }
+  .run-decision { justify-items: end; }
+  .gate-evidence a { margin-inline: 0 auto; }
+  .gate-rule { padding: .7rem; display: flex; flex-direction: column; }
+  .gate-rule dt { flex: 1; }
+  .gate-meta { display: block; line-height: 1.8; }
+  .gate-meta button { display: block; }
+}
+@media (max-width: 28rem) {
+  .brand { font-size: 1rem; gap: .4rem; }
+  .demo-access { font-size: .72rem; }
+  .topbar-tools .tool-button { min-width: 2rem; width: 2rem; }
+}
+@media print {
+  .demo-access, .gate-panel .no-print { display: none; }
+  .gate-grid { grid-template-columns: repeat(5,1fr); }
+  .gate-rule { border: 1px solid; padding: .35rem; }
+  .gate-rule:last-child { grid-column: auto; }
+}
