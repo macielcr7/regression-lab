@@ -1,6 +1,6 @@
 # Executar e testar a v0.5
 
-A linha de desenvolvimento acrescenta três configurações opcionais à demonstração. Use o diretório raiz do repositório, Docker Compose recente com suporte a `!reset` e Node.js 24 para os utilitários de QA. Cada exemplo usa um projeto Compose separado. Execute uma configuração por vez nas portas padrão.
+A v0.5.0 acrescenta três configurações opcionais à demonstração. Use o diretório raiz do repositório, Docker Compose recente com suporte a `!reset` e Node.js 24 para os utilitários de QA. Cada exemplo usa um projeto Compose separado. Execute uma configuração por vez nas portas padrão.
 
 ## Demonstração
 

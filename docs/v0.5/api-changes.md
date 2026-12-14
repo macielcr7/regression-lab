@@ -1,6 +1,6 @@
 # Mudanças na API da v0.5
 
-O [contrato em desenvolvimento](../../specs/openapi.yaml) preserva as 16 operações da [v0.4.0](https://github.com/macielcr7/regression-lab/blob/v0.4.0/specs/openapi.yaml) e acrescenta cinco. A publicação continua independente da revisão local.
+O [contrato da v0.5.0](../../specs/openapi.yaml) preserva as 16 operações da [v0.4.0](https://github.com/macielcr7/regression-lab/blob/v0.4.0/specs/openapi.yaml) e acrescenta cinco.
 
 ## Operações novas
 

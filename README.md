@@ -6,7 +6,7 @@ O Regression Lab ajuda equipes de QA a responder **o que voltou a falhar nesta v
 
 ![Painel de rodadas com taxa de aprovação por versão, distribuição dos resultados e progresso das execuções](docs/design/rodadas.png)
 
-**v0.5 em desenvolvimento.** Consulte o [guia de acesso, observabilidade e carga](docs/v0.5/getting-started.md) e os [resultados das verificações locais](docs/v0.5/qa/verification.md). Para executar a versão publicada, use a [v0.4.0](https://github.com/macielcr7/regression-lab/releases/tag/v0.4.0).
+**v0.5.0** · [Acesso, observabilidade e carga](docs/v0.5/getting-started.md) · [Atualizar da v0.4](docs/v0.5/operations-plan.md) · [Resultados da homologação](https://github.com/macielcr7/regression-lab/releases/tag/v0.5.0)
 
 ## Executar a demonstração
 

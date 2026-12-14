@@ -1,6 +1,6 @@
 # Regression Lab · Planejamento da v0.5
 
-**Escopo aprovado · desenvolvimento local da v0.5.0.** A versão publicada continua sendo a [v0.4.0](https://github.com/macielcr7/regression-lab/releases/tag/v0.4.0). Veja [como executar](getting-started.md) e [o que foi validado](qa/verification.md).
+**Escopo aprovado · v0.5.0.** [Versão e resultados da homologação](https://github.com/macielcr7/regression-lab/releases/tag/v0.5.0). Veja [como executar](getting-started.md) e [o que foi validado](qa/verification.md).
 
 ## Resultado para quem testa
 

@@ -1,6 +1,6 @@
 # Notas da versão
 
-## Em desenvolvimento · v0.5.0
+## v0.5.0
 
 - Parecer por rodada com política versionada, referência, contagem de regressões e integração com a esteira de entrega.
 - Modo de acesso protegido com perfis, identidade de serviço, proteção CSRF e autoria das gravações. O modo local permanece disponível.
